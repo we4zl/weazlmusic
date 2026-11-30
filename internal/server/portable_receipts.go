@@ -35,7 +35,12 @@ func (a *apiV1) desiredSends(se *session, additions []podSend) ([]podSend, error
 	}
 	byID := map[[2]string]podSend{}
 	for _, s := range append(saved, additions...) {
-		byID[[2]string{s.Kind, s.ID}] = s
+		key := [2]string{s.Kind, s.ID}
+		if s.Drop {
+			delete(byID, key)
+		} else {
+			byID[key] = s
+		}
 	}
 	out := make([]podSend, 0, len(byID))
 	for _, s := range byID {
@@ -111,6 +116,7 @@ func (a *apiV1) receiptQueue(w http.ResponseWriter, r *http.Request, se *session
 	m = contentRevision(m, desired)
 	query := r.URL.Query()
 	out := map[string]any{"source": source, "current": q.Current, "musicRevision": m, "bookmarkRevision": b}
+	out["canonicalSelections"] = r.URL.Query().Get("catalog") == "1"
 	art, ok := a.podArt.Load(se.PodID)
 	out["artCheckDue"] = !ok || query.Get("art") != cardHash(art.(artRevision).Revision) || a.now().Sub(art.(artRevision).At) >= 5*time.Minute
 	matched := len(sends) == 0 && query.Get("music") == cardHash(m)
@@ -143,8 +149,9 @@ func (a *apiV1) receiptRadio(w http.ResponseWriter, r *http.Request, se *session
 		return
 	}
 	var ed struct {
-		Account                   string `json:"accountId"`
-		Library                   string `json:"libraryId"`
+		Account                   string    `json:"accountId"`
+		Library                   string    `json:"libraryId"`
+		Starts                    time.Time `json:"startsAt"`
 		Name, SessionID, Revision string
 	}
 	if err != nil || json.Unmarshal(raw, &ed) != nil || ed.SessionID == "" || ed.Revision == "" {
@@ -157,7 +164,7 @@ func (a *apiV1) receiptRadio(w http.ResponseWriter, r *http.Request, se *session
 	}
 	revision := digest(ed.SessionID + ":" + ed.Revision)
 	matched := r.URL.Query().Get("radio") == cardHash(revision)
-	out := map[string]any{"revision": revision, "matched": matched, "name": ed.Name, "accountId": ed.Account, "libraryId": ed.Library}
+	out := map[string]any{"revision": revision, "matched": matched, "name": ed.Name, "accountId": ed.Account, "libraryId": ed.Library, "startsAt": ed.Starts}
 	if !matched {
 		out["manifest"] = json.RawMessage(raw)
 	}

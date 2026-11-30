@@ -13,6 +13,7 @@ type recordingWindow struct {
 	Count      int
 }
 type storageStatus struct {
+	CaptureStreams   int   `json:"captureStreams"`
 	AccountUsed      int64 `json:"accountUsedBytes"`
 	AccountBudget    int64 `json:"accountBudgetBytes"`
 	AccountAvailable int64 `json:"accountAvailableBytes"`
@@ -33,7 +34,7 @@ func (a *apiV1) storage() (storageStatus, error) {
 	if reserve <= 0 {
 		reserve = 1 << 30
 	}
-	v := storageStatus{Budget: budget, Reserve: reserve, Retention: map[string]any{"enabled": a.s.cfg.RetentionDays > 0, "days": a.s.cfg.RetentionDays}}
+	v := storageStatus{CaptureStreams: a.captureStreams(), Budget: budget, Reserve: reserve, Retention: map[string]any{"enabled": a.s.cfg.RetentionDays > 0, "days": a.s.cfg.RetentionDays}}
 	rows, e := a.list("job", "*")
 	if e != nil {
 		return v, e
@@ -56,6 +57,7 @@ func (a *apiV1) storage() (storageStatus, error) {
 		return v, e
 	}
 	free := int64(fs.Bavail)*int64(fs.Bsize) - reserve
+	free -= a.nightlyPack.reserved.Load()
 	if a.pod != nil {
 		free -= a.pod.reserved.Load()
 	}
@@ -65,7 +67,42 @@ func (a *apiV1) storage() (storageStatus, error) {
 func estimateBytes(duration time.Duration, stations int) int64 {
 	return int64(duration.Seconds()) * (recorderBitrateKbps * 1000 / 8 * 2) * int64(stations)
 }
-func overlapValid(windows []recordingWindow) bool {
+
+func (a *apiV1) estimateRecordingBytes(user string, duration time.Duration, stations int) int64 {
+	if a.s.cfg.recordsOriginalAudio(user) {
+		return int64(duration.Seconds()) * recorderSourceBytesPerSecond * int64(stations)
+	}
+	return estimateBytes(duration, stations)
+}
+
+func (a *apiV1) recordingSegmentFits(j recordingJob, stationBytes, size int64) bool {
+	status, err := a.storage()
+	if err != nil || j.StationCount <= 0 || status.Used+size > status.Budget || !diskReserveOK(a.s.cfg.DataDir, status.Reserve) {
+		return false
+	}
+	limit := j.Reserved
+	if nightlyID(j.ScheduleID) {
+		// Nightly jobs reserve nothing. Use their own recording limit and
+		// write only into space left over after explicit reservations.
+		limit = a.estimateRecordingBytes(j.Username, j.Ends.Sub(j.Starts), j.StationCount)
+		used, reserved, err := a.accountStorage(j.Username)
+		if err != nil || size > min(status.Available, a.accountBudget()-used-reserved) {
+			return false
+		}
+	}
+	return j.Bytes+size <= limit && stationBytes+size <= limit/int64(j.StationCount)
+}
+
+const defaultCaptureStreams = 12
+
+func (a *apiV1) captureStreams() int {
+	if a.s.cfg.CaptureStreams > 0 {
+		return a.s.cfg.CaptureStreams
+	}
+	return defaultCaptureStreams
+}
+
+func overlapValid(windows []recordingWindow, limit int) bool {
 	type edge struct {
 		At time.Time
 		N  int
@@ -83,7 +120,7 @@ func overlapValid(windows []recordingWindow) bool {
 	count := 0
 	for _, e := range edges {
 		count += e.N
-		if count > 6 {
+		if count > limit {
 			return false
 		}
 	}
@@ -108,7 +145,8 @@ func recurringWindows(in scheduleInput, after time.Time, count int) []recordingW
 	return out
 }
 func (a *apiV1) capacity(in scheduleInput, count int, exclude string) bool {
-	windows := recurringWindows(in, a.now(), count)
+	now := a.now()
+	windows := recurringWindows(in, now, count)
 	schedules, e := a.list("schedule", "*")
 	if e != nil {
 		return false
@@ -119,11 +157,14 @@ func (a *apiV1) capacity(in scheduleInput, count int, exclude string) bool {
 		if json.Unmarshal(row, &s) != nil {
 			return false
 		}
-		if s.State != "active" || s.ID == exclude || nightlyID(s.ID) {
+		if s.State != "active" || s.ID == exclude {
+			continue
+		}
+		if s.Rule.Kind == "once" && !s.NextStarts.After(now) {
 			continue
 		}
 		scheduled[s.ID] = true
-		windows = append(windows, recurringWindows(s.scheduleInput, a.now(), len(s.Snapshots))...)
+		windows = append(windows, recurringWindows(s.scheduleInput, now, len(s.Snapshots))...)
 	}
 	jobs, e := a.list("job", "*")
 	if e != nil {
@@ -134,14 +175,17 @@ func (a *apiV1) capacity(in scheduleInput, count int, exclude string) bool {
 		if json.Unmarshal(row, &j) != nil {
 			return false
 		}
-		if j.ScheduleID == exclude && j.State == "scheduled" {
+		if exclude != "" && j.ScheduleID == exclude && j.State == "scheduled" {
 			continue
 		}
-		if !nightlyID(j.ScheduleID) && !finalState(j.State) && !scheduled[j.ScheduleID] {
+		// A recurring template only projects future windows. Count any
+		// due occurrence from its frozen job, even after a schedule edit.
+		covered := scheduled[j.ScheduleID] && j.Starts.After(now)
+		if !covered && !j.Tombstone && !finalState(j.State) && j.State != "finalizing" {
 			windows = append(windows, recordingWindow{j.Starts, j.Ends, j.StationCount})
 		}
 	}
-	return overlapValid(windows)
+	return overlapValid(windows, a.captureStreams())
 }
 
 func (a *apiV1) accountStorage(user string) (int64, int64, error) {

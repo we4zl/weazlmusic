@@ -176,3 +176,35 @@ func TestSafeEjectSupersedesInterruptedCopy(t *testing.T) {
 		t.Fatal(string(body))
 	}
 }
+
+func TestLegacyPodFailurePreservesRunMeters(t *testing.T) {
+	h := setup(t)
+	h.login("alice")
+	token := h.native("alice", "tray").Access
+	run := "ddf54f84-cf51-4770-a0f3-e5959bffe838"
+	put := func(report packReport) {
+		t.Helper()
+		code, body, _ := h.vrequest("PUT", "portable/status", report, token, nil)
+		if code != 204 {
+			t.Fatalf("put report: %d %s", code, body)
+		}
+	}
+	get := func() *packReport {
+		t.Helper()
+		code, body, _ := h.vrequest("GET", "portable/status", nil, token, nil)
+		if code != 200 {
+			t.Fatalf("get report: %d %s", code, body)
+		}
+		return decodeData[struct{ Music packHistory }](t, body).Music.Latest
+	}
+	put(packReport{Run: run, Phase: "shelves", Done: 175, Total: 435, OverallDone: 215, OverallTotal: 476, Active: []string{"Current album"}})
+	put(packReport{Run: run, Phase: "failed", Message: "Card is read-only"})
+	got := get()
+	if got.LastStage != "shelves" || got.Done != 175 || got.Total != 435 || got.OverallDone != 215 || got.OverallTotal != 476 || len(got.Active) != 1 {
+		t.Fatalf("lost confirmed checkpoint: %+v", got)
+	}
+	put(packReport{Run: "013a7384-963b-4778-954f-fb9534e03ea9", Phase: "failed"})
+	if got = get(); got.OverallTotal != 0 || got.LastStage != "" {
+		t.Fatalf("inherited a different run: %+v", got)
+	}
+}

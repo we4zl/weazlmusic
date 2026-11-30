@@ -1,0 +1,171 @@
+.recorder-hero {
+  min-height: 130px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 18px clamp(14px, 2.6vw, 32px);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: linear-gradient(90deg, #100e17 7%, #121018e8 39%, #12101855 80%), url("/pod-record-shop.webp") center 55% / cover;
+}
+.recorder-hero h1, .recorder-form-heading h1, .pod-page h1 { color: var(--yellow); margin: 0 0 5px; }
+.recorder-hero p { margin: 0; color: var(--text); line-height: 1.4; }
+.recorder-hero .hero-actions { margin-top: 12px; }
+.nightly-summary { padding: 12px 16px; margin: 16px 0; background: var(--panel); border: 1px solid var(--line); border-radius: 7px; }
+.nightly-summary h2, .flight-picker h2, .recorder-hero ~ h2 { color: var(--purple); }
+.nightly-summary h2, .nightly-summary p { margin: 3px 0 6px; }
+.nightly-tag { display: block; color: var(--mint); margin: 5px 0; }
+.flight-editor { max-width: 720px; }
+.flight-time-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+.flight-time-fields label, .flight-time-fields input { min-width: 0; }
+.flight-editor fieldset[hidden], .flight-editor label[hidden] { display: none; }
+.flight-editor .flight-choice { display: inline-flex; align-items: center; gap: 4px; margin-right: 8px; }
+.flight-editor .flight-choice input { width: auto; }
+.flight-picker { border: 1px solid var(--line); border-radius: 7px; padding: 12px; }
+.flight-picker label { margin-top: 8px; }
+.flight-picker .section-title { margin: 0; }
+#flight-lineup { display: grid; margin: 5px 0; padding-left: 24px; }
+#flight-lineup li { padding: 4px 0; border-bottom: 1px solid var(--line); }
+#flight-lineup li > span { display: inline-block; margin-right: 8px; }
+.station-actions { display: inline-flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 5px; }
+.station-actions button { padding: 4px 7px; }
+.station-actions button:disabled { color: var(--muted); cursor: default; }
+.flight-search { display: flex; align-items: end; gap: 6px; }
+.flight-search label { flex: 1; }
+.flight-search input[type=search] { border: 1px solid var(--line); padding: 8px; }
+.flight-station { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; gap: 9px; padding: 7px 0; border-bottom: 1px solid var(--line); }
+.flight-station small { display: block; color: var(--muted); }
+.station-art { width: 36px; height: 36px; border-radius: 4px; flex: 0 0 36px; object-fit: cover; }
+span.station-art { display: inline-grid; place-content: center; background: #26202e; color: var(--purple); font: 600 14px monospace; }
+.station .station-top { justify-content: start; align-items: center; gap: 9px; }
+.station .station-top h3 { margin: 0; color: var(--text); }
+.station-grid, #flight-results { overflow-wrap: anywhere; }
+#flight-results { max-height: 350px; overflow: auto; }
+#flight-error { color: #ffb993; }
+
+.desk:has(.pod-page) { grid-template-columns: minmax(0, 1fr); }
+.desk:has(.pod-page) > .queue-panel { display: none; }
+main:has(.pod-page) { padding-top: 15px; }
+.pod-page h2 { color: var(--purple); }
+.pod-page .pod-drive {
+  position: relative; isolation: isolate; display: flex; align-items: center;
+  min-height: 154px; margin: 0; padding: 12px 19px; border: 1px solid #42364b; border-radius: 8px; background: #100e19;
+}
+.pod-drive-art { position: absolute; z-index: -2; inset: 0 0 0 auto; width: min(83%, 740px); height: 100%; object-fit: cover; object-position: 80% 54%; border-radius: inherit; }
+.pod-drive::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: linear-gradient(90deg, #100e19 6%, #100e19d9 32%, #100e1955 59%, transparent 76%); }
+.pod-drive-copy { max-width: 65%; }
+.pod-drive-copy > small { color: var(--mint); font: 10px/1.3 monospace; text-transform: uppercase; letter-spacing: .07em; }
+.pod-drive-identity { display: flex; align-items: center; gap: 10px; margin-top: 3px; }
+.pod-drive .pod-drive-identity h1 { margin: 0; color: var(--yellow); font-size: clamp(25px, 3vw, 44px); line-height: 1; overflow-wrap: anywhere; }
+.pod-page .pod-drive .pod-signal { display: grid; padding: 0; margin: 5px 0 0; gap: 3px; background: none; border: 0; }
+.pod-drive .pod-signal strong { color: var(--purple); }
+.pod-drive .pod-signal #pod-dock { font-size: clamp(16px, 1.8vw, 22px); }
+.pod-drive .pod-signal[data-tone=ready] strong { color: var(--mint); }
+.pod-drive .pod-signal[data-tone=error] strong { color: #ffbb9c; }
+.pod-drive .pod-signal small { color: var(--text); }
+.pod-drive .pod-manage { position: relative; padding: 0; margin: 0; border: 0; }
+.pod-drive:has(.pod-manage[open]) { z-index: 1; }
+.pod-drive .pod-manage summary { padding: 3px 7px; border: 1px solid #6e607b; border-radius: 4px; background: #16131ddd; font-size: 12px; cursor: pointer; list-style: none; white-space: nowrap; }
+.pod-drive .pod-manage summary::-webkit-details-marker { display: none; }
+.pod-players-menu { position: absolute; top: calc(100% + 5px); left: -70px; width: min(280px, 80vw); padding: 12px; z-index: 3; background: var(--panel); border: 1px solid #655572; border-radius: 7px; }
+.pod-players-menu label { display: block; }
+.pod-players-menu select, .pod-players-menu input { display: block; width: 100%; margin: 4px 0 8px; }
+.pod-sync-grid { display: grid; grid-template-columns: 1.25fr 1fr; gap: 10px; margin-top: 10px; }
+.pod-sync-panel, .pod-compact-fold { position: relative; min-width: 0; padding: 10px 13px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); }
+.pod-sync-panel h2, .pod-section-title h2 { margin: 0 0 7px; }
+.pod-dock-report > summary { position: absolute; top: 11px; right: 10px; cursor: pointer; font-size: 12px; }
+.pod-dock-report[open] > #pod-music-status { padding: 7px 0; }
+.pod-nightly { margin-bottom: 6px; font-size: 13px; }
+.pod-nightly > summary { cursor: pointer; }
+.pod-nightly span, .pod-nightly small { color: var(--muted); }
+.pod-sync-panel .pod-stats { margin: 8px 0 0; padding: 6px 0 0; border: 0; border-top: 1px solid var(--line); gap: 6px; }
+.pod-sync-panel .pod-stats > div { padding: 0; border: 0; background: none; }
+.pod-sync-panel .pod-stats dt { font-size: 11px; }
+.pod-sync-panel .pod-stats dd { font-size: 14px; }
+.pod-meter { color: var(--purple); margin-top: 7px; }
+.pod-meter-overall { color: var(--yellow); }
+.pod-meter > div, .pod-section-title { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.pod-meter progress { display: block; width: 100%; height: 7px; margin: 4px 0; accent-color: currentColor; }
+.pod-meter progress[value] { appearance: none; border: 0; border-radius: 4px; overflow: hidden; background: #34343b; }
+.pod-meter progress[value]::-webkit-progress-bar { background: #34343b; }
+.pod-meter-stage progress[value]::-webkit-progress-value { background: var(--purple); }
+.pod-meter-overall progress[value]::-webkit-progress-value { background: var(--yellow); }
+.pod-meter progress[value]::-moz-progress-bar { background: currentColor; }
+.pod-meter small, .pod-section-title small, .pod-compact-fold small { color: var(--muted); }
+.pod-warez { margin-top: 15px; }
+.pod-warez .pod-section-title { align-items: center; flex-wrap: wrap; }
+.pod-album-pager { display: flex; align-items: center; gap: 5px; }
+.pod-album-pager button { min-width: 32px; min-height: 32px; padding: 2px 6px; }
+#pod-returned:not([hidden]) { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-top: 9px; padding: 8px 12px; border: 1px solid #536a57; background: #1a221d; border-radius: 5px; color: var(--mint); }
+.pod-warez-list { list-style: none; padding: 0; margin: 0; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+.pod-warez-row { display: grid; grid-template-columns: minmax(0,1.45fr) minmax(94px,.66fr) minmax(94px,.85fr) auto; align-items: center; gap: 7px; padding: 5px 8px; border-bottom: 1px solid var(--line); }
+.pod-warez-list li:last-child { border-bottom: 0; }
+.pod-album-open { display: flex; align-items: center; gap: 8px; padding: 0; border: 0; text-align: left; min-width: 0; }
+.pod-album-open .mini-cover { width: 48px; height: 48px; flex: 0 0 48px; border-radius: 3px; object-fit: cover; }
+.pod-album-open span { min-width: 0; overflow-wrap: anywhere; }
+.pod-album-open small { display: block; color: var(--muted); }
+.pod-album-state { font-size: 12px; }
+.pod-album-state.is-syncing, .pod-album-state.is-publishing { color: var(--purple); }
+.pod-album-state progress { display: block; width: 100%; max-width: 8em; height: 4px; margin: 3px 0; accent-color: var(--purple); }
+.pod-album-state.is-delivered { color: var(--mint); }
+.pod-album-state.is-delivered::before { content: '✓ '; }
+.pod-album-state.is-queued { color: #ecce8e; }
+.pod-album-state.is-queued::before { content: '◷ '; }
+.pod-album-state.is-removing, .pod-drop-reason { color: #ffbc99; }
+.pod-drop-reason { grid-column: 1/-1; }
+.pod-album-source { color: var(--muted); }
+.pod-drop-button { padding: 5px 8px; white-space: nowrap; }
+.pod-undo { color: var(--yellow); }
+.pod-drop-notice { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-bottom: 1px solid var(--line); border-left: 3px solid #8c8450; background: #25251f; }
+.pod-drop-notice span { flex: 1; min-width: 0; }
+.pod-compact-fold { margin: 9px 0; }
+.pod-compact-fold summary { color: var(--purple); cursor: pointer; }
+.pod-sent-folds { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+.pod-crates-strip { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,195px),1fr)); gap: 7px; }
+.pod-page .pod-crates-strip > button { border: 1px solid var(--line); padding: 6px; border-radius: 5px; }
+.pod-page .pod-crates-strip .mini-cover { width: 36px; height: 36px; flex-basis: 36px; }
+.pod-page .pod-listening { margin: 12px 0; }
+.pod-album-detail { max-width: min(90vw,490px); }
+.pod-album-detail ol { max-height: 46vh; overflow: auto; }
+.pod-album-detail li { padding: 5px 0; }
+@media (max-width: 700px) {
+  .pod-drive-identity { position: relative; }
+  .pod-drive .pod-manage { position: static; }
+  .pod-players-menu { left: 0; }
+  .pod-sync-grid { grid-template-columns: minmax(0,1fr); gap: 7px; margin-top: 7px; }
+  .pod-page .pod-drive { min-height: 130px; padding: 11px; }
+  .pod-drive-art { width: 100%; object-position: 81% 43%; }
+  .pod-drive-copy { max-width: 64%; }
+  .pod-sync-panel { padding: 8px 10px; }
+  .pod-warez-row { grid-template-columns: minmax(0,1fr) 95px; gap: 1px 4px; }
+  .pod-warez-row .pod-album-open { grid-row: span 2; }
+  .pod-warez-row .pod-drop-button { grid-column: 2; justify-self: end; }
+  .pod-album-open .mini-cover { width: 42px; height: 42px; flex-basis: 42px; }
+  .pod-warez-row .pod-album-state { text-align: center; }
+  .pod-album-source { display: none; }
+  .pod-drop-notice { flex-wrap: wrap; }
+  .pod-page .pod-listening { grid-template-columns: 1fr; }
+  .app:has(.pod-page) .player { position: static; }
+}
+@media (max-width: 650px) {
+  .app:has(.pod-page) { padding-bottom: 0; }
+  .app:has(.pod-page) .sidebar { padding: 4px 10px; }
+  .app:has(.pod-page) .sidebar .brand { font-size: 17px; }
+  .app:has(.pod-page) .sidebar .brand-icon { width: 28px; height: 28px; }
+  .app:has(.pod-page) .sidebar .brand small { display: none; }
+  .app:has(.pod-page) .sidebar nav { flex-wrap: nowrap; margin-top: 3px; scrollbar-width: thin; }
+  .app:has(.pod-page) .sidebar nav .nav-item { padding-block: 5px; }
+  .app:has(.pod-page) .topbar { height: 41px; }
+  .app:has(.pod-page) .preview-strip:not(:has(#cancel-mood:not([hidden]))) { display: none; }
+  main:has(.pod-page) { padding: 8px 10px; }
+  .pod-page .pod-drive .pod-signal small,
+  .pod-page .pod-drop-button,
+  .pod-page .pod-meter small { font-size: 12px; }
+  .pod-page .pod-sync-panel h2 { font-size: 19px; margin-bottom: 3px; }
+  .pod-page .pod-drive .pod-drive-identity h1 { font-size: 25px; }
+}
+@media (max-width: 500px) {
+  .flight-station { grid-template-columns: 36px minmax(0, 1fr); }
+  .flight-station .station-actions { grid-column: 2; justify-content: start; }
+  .flight-time-fields { grid-template-columns: minmax(0, 1fr); }
+}

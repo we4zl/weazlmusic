@@ -58,9 +58,22 @@ func (a *apiV1) dockRequest(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.Method == "GET" && p == "/identity" && pod.ID != "":
 		dataOut(w, 200, pod)
+	case r.Method == "GET" && p == "/sync-manifest" && pod.ID != "":
+		a.podManifest(w, r, se)
+	case r.Method == "GET" && p == "/sync-catalog" && pod.ID != "":
+		a.playerCatalog(w, r, se)
+	case r.Method == "PUT" && p == "/sync-profile" && pod.ID != "":
+		a.setPodMusicProfile(w, r, se, pod)
+	case (r.Method == "GET" || r.Method == "HEAD") && p == "/prepared-music-asset" && pod.ID != "":
+		a.preparedMusicAsset(w, r, se)
+	case r.Method == "GET" && p == "/prepared-music-check" && pod.ID != "":
+		a.checkPreparedMusic(w, r, se)
 	case r.Method == "PUT" && p == "/radio-status" && pod.ID != "":
 		var report dockReport
-		if decode(r, &report) != nil || report.Total < 0 || report.Done < 0 || report.Done > report.Total || len(report.Phase) > 32 || len(report.Name) > 256 {
+		if decode(r, &report) != nil || report.Total < 0 || report.Done < 0 || report.Done > report.Total ||
+			len(report.Phase) > 32 || len(report.Name) > 256 || report.Playable < 0 ||
+			report.Timeline < report.Playable || report.Timeline > int64(12*time.Hour/time.Millisecond) ||
+			report.Playable > 0 && (report.Starts == nil || !validRevision(report.Hash)) {
 			verror(w, 422, "invalid", "Invalid recorder receipt.")
 			return
 		}
@@ -71,17 +84,55 @@ func (a *apiV1) dockRequest(w http.ResponseWriter, r *http.Request) {
 			verror(w, 503, "storage", "Cannot save recorder receipt.")
 			return
 		}
+		if report.Playable > 0 {
+			if err := a.put("pod-radio-window", pod.ID, report.Account, report); err != nil {
+				verror(w, 503, "storage", "Cannot save playable stash window.")
+				return
+			}
+		}
 		if report.Phase == "ready" {
 			if err := a.put("pod-radio-ready", pod.ID, report.Account, report); err != nil {
 				verror(w, 503, "storage", "Cannot save recorder receipt.")
 				return
 			}
+			if report.Playable == 0 {
+				if _, err := a.db.Exec("DELETE FROM records WHERE kind='pod-radio-window' AND id=? AND owner=?",
+					pod.ID, report.Account); err != nil {
+					verror(w, 503, "storage", "Cannot clear the previous native stash status.")
+					return
+				}
+			}
 		}
 		w.WriteHeader(204)
 	case r.Method == "PUT" && p == "/verify-result" && se.PodID != "":
 		a.verifyRequest(w, r, se)
+	case r.Method == "PUT" && p == "/sync-report" && se.PodID != "":
+		a.recordDockSync(w, r, se)
+	case r.Method == "PUT" && p == "/returned-bookmark" && se.PodID != "":
+		a.recordReturnedBookmark(w, r, se)
 	case r.Method == "GET" && p == "/radio-edition" && se.PodID != "":
-		a.receiptRadio(w, r, se)
+		if r.URL.Query().Get("native") == "1" {
+			a.nativeNightlyReceipt(w, r, se)
+		} else if r.URL.Query().Get("prepared") != "1" && r.URL.Query().Get("source") != "1" {
+			a.receiptRadio(w, r, se)
+		} else if !a.preparedNightlyReceipt(w, r, se) {
+			if r.URL.Query().Get("legacy") == "1" {
+				a.receiptRadio(w, r, se)
+			} else {
+				dataOut(w, 200, nil)
+			}
+		}
+	case r.Method == "GET" && p == "/radio-plan" && se.PodID != "":
+		edition, err := a.readNightlyPack(se)
+		if err != nil {
+			verror(w, 503, "storage", "Could not plan the latest Mini stash.")
+			return
+		}
+		dataOut(w, 200, map[string]any{"revision": edition.Revision, "bytes": edition.Bytes})
+	case (r.Method == "GET" || r.Method == "HEAD" || r.Method == "POST") && p == "/radio-clip" && se.PodID != "":
+		a.nightlyClipRequest(w, r, se)
+	case (r.Method == "GET" || r.Method == "HEAD") && p == "/radio-source" && se.PodID != "":
+		a.nightlyMediaRequest(w, r, se, true)
 	case r.Method == "GET" && p == "/sources":
 		// List only browser queues from this account and this library.
 		prefix := se.stateKey() + ":browser:"
@@ -113,6 +164,11 @@ func (a *apiV1) dockRequest(w http.ResponseWriter, r *http.Request) {
 	case r.Method == "PUT" && p == "/source":
 		a.followDockBrowser(w, se, id)
 	case r.Method == "GET" && p == "/queue":
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		if !a.requireCatalogDock(w, r, se) {
+			return
+		}
 		source, q, e := a.dockBookmark(se)
 		if e != nil {
 			verror(w, 503, "storage_unavailable", "Could not read source.")
@@ -127,7 +183,24 @@ func (a *apiV1) dockRequest(w http.ResponseWriter, r *http.Request) {
 			a.receiptQueue(w, r, se, source, q, sends)
 			return
 		}
-		dataOut(w, 200, map[string]any{"source": source, "current": q.Current, "queue": q.Queue, "sends": sends})
+		out := map[string]any{"source": source, "current": q.Current, "queue": q.Queue, "sends": sends}
+		if r.URL.Query().Get("catalog") == "1" {
+			desired, err := a.desiredSends(se, sends)
+			if err != nil {
+				verror(w, 503, "storage", "Cannot read selected music.")
+				return
+			}
+			out["selections"], out["canonicalSelections"] = desired, true
+		}
+		dataOut(w, 200, out)
+	case r.Method == "POST" && p == "/import-legacy-sends":
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		a.importLegacySends(w, r, se)
+	case r.Method == "PUT" && p == "/album-progress" && se.PodID != "":
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		a.reportAlbumProgress(w, r, se)
 	case r.Method == "POST" && p == "/delivered":
 		a.mu.Lock()
 		defer a.mu.Unlock()
@@ -139,24 +212,17 @@ func (a *apiV1) dockRequest(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if se.PodID != "" && r.URL.Query().Get("receipts") == "1" {
-			var albums struct {
-				Album []struct {
-					ID, CoverArt, Changed string
-					SongCount             int
-				}
-			}
-			if err := json.Unmarshal(result["albumList2"], &albums); err != nil {
+			rev, err := podRecentRevision(result["albumList2"])
+			if err != nil {
 				verror(w, 502, "upstream", "Invalid albums.")
 				return
 			}
-			raw, _ := json.Marshal(albums)
-			rev := digest(string(raw))
 			a.podArt.Store(se.PodID, artRevision{rev, a.now()})
 			dataOut(w, 200, map[string]any{"albums": result["albumList2"], "revision": rev})
 			return
 		}
 		dataOut(w, 200, result["albumList2"])
-	case r.Method == "GET" && p == "/audio" && id != "":
+	case (r.Method == "GET" || r.Method == "HEAD") && p == "/audio" && id != "":
 		a.s.downloadTrack(w, r, se)
 	case r.Method == "GET" && p == "/cover" && id != "":
 		a.podCover(w, r, se, mediaLease{Resource: id})

@@ -41,6 +41,7 @@ type apiV1 struct {
 	cpu              *mediaCPUPlan
 	nightly          recordingSchedule
 	nextNightlySweep time.Time
+	nightlyPack      nightlyPackState
 }
 
 func newV1(s *Server) (*apiV1, error) {
@@ -99,6 +100,10 @@ func newV1(s *Server) (*apiV1, error) {
 		return nil, err
 	}
 	if err = os.MkdirAll(filepath.Join(s.cfg.DataDir, "recordings"), 0700); err != nil {
+		a.close()
+		return nil, err
+	}
+	if err = a.initNightlyPack(); err != nil {
 		a.close()
 		return nil, err
 	}

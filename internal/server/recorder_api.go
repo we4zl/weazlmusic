@@ -12,24 +12,21 @@ func (a *apiV1) selection(se *session, ids []string) ([]nativeStation, error) {
 	if e != nil {
 		return nil, e
 	}
-	out := []nativeStation{}
-	selected := map[string]bool{}
+	if len(ids) < 1 || len(ids) > 6 {
+		return nil, errSelection
+	}
+	byID := make(map[string]nativeStation, len(c.Stations))
+	for _, s := range c.Stations {
+		byID[s.ID] = s
+	}
+	out := make([]nativeStation, 0, len(ids))
 	for _, id := range ids {
-		if selected[id] {
+		s, exists := byID[id]
+		if !exists {
 			return nil, errSelection
 		}
-		selected[id] = true
-	}
-	if len(selected) < 1 || len(selected) > 6 {
-		return nil, errSelection
-	}
-	for _, s := range c.Stations {
-		if selected[s.ID] && s.Preset {
-			out = append(out, s)
-		}
-	}
-	if len(out) != len(ids) {
-		return nil, errSelection
+		out = append(out, s)
+		delete(byID, id)
 	}
 	return out, nil
 }
@@ -38,7 +35,7 @@ func (a *apiV1) makeJob(id, schedule string, in scheduleInput, se *session, snap
 	for _, s := range snapshots {
 		tracks = append(tracks, stationProgress{Station: s, StationID: s.ID, State: "scheduled", Segments: []recordingSegment{}, Metadata: []recordingMetadata{}})
 	}
-	reserved := estimateBytes(in.Ends.Sub(in.Starts), len(tracks))
+	reserved := a.estimateRecordingBytes(se.User, in.Ends.Sub(in.Starts), len(tracks))
 	if nightlyID(schedule) {
 		reserved = 0
 	}
@@ -54,7 +51,7 @@ func (a *apiV1) recorder(w http.ResponseWriter, r *http.Request, se *session) {
 
 	if len(parts) >= 2 && parts[0] == "sessions" {
 		var j recordingJob
-		if a.get("job", parts[1], accountID(se.User), &j) != nil || j.Tombstone {
+		if a.get("job", parts[1], accountID(se.User), &j) != nil || j.Library != a.libraryID(se) || j.Tombstone {
 			verror(w, 404, "not_found", "Recording not found.")
 			return
 		}
@@ -98,7 +95,7 @@ func (a *apiV1) recorder(w http.ResponseWriter, r *http.Request, se *session) {
 	}
 	if len(parts) == 2 && parts[0] == "schedules" && r.Method == "DELETE" {
 		var s recordingSchedule
-		if a.get("schedule", parts[1], accountID(se.User), &s) != nil {
+		if a.get("schedule", parts[1], accountID(se.User), &s) != nil || s.Library != a.libraryID(se) {
 			verror(w, 404, "not_found", "Schedule not found.")
 			return
 		}
@@ -134,7 +131,7 @@ func (a *apiV1) recorder(w http.ResponseWriter, r *http.Request, se *session) {
 		}
 		snap, e := a.selection(se, in.IDs)
 		if e != nil || in.Duration < 1000 || in.Duration > 43200000 || len(in.Name) > 200 {
-			verror(w, 422, "validation_failed", "Choose one to six saved presets and a duration up to twelve hours.")
+			verror(w, 422, "validation_failed", "Choose one to six stations and a duration up to twelve hours.")
 			return
 		}
 		if in.Name == "" {
@@ -158,17 +155,20 @@ func (a *apiV1) recorder(w http.ResponseWriter, r *http.Request, se *session) {
 		verror(w, 404, "not_found", "Unknown recorder mutation.")
 		return
 	}
-	var in scheduleInput
+	var request struct {
+		scheduleInput
+		Nightly *bool `json:"nightly"`
+	}
 	var schedule recordingSchedule
 	if len(parts) == 2 {
-		if a.get("schedule", parts[1], accountID(se.User), &schedule) != nil {
+		if a.get("schedule", parts[1], accountID(se.User), &schedule) != nil || schedule.Library != a.libraryID(se) {
 			verror(w, 404, "not_found", "Schedule not found.")
 			return
 		}
 		if !precondition(w, r, schedule.Version) {
 			return
 		}
-		in = schedule.scheduleInput
+		request.scheduleInput = schedule.scheduleInput
 	}
 	// PATCH merges explicitly supplied fields through the existing request shape.
 	if r.Method == "PATCH" {
@@ -177,7 +177,7 @@ func (a *apiV1) recorder(w http.ResponseWriter, r *http.Request, se *session) {
 			verror(w, 422, "validation_failed", "Invalid schedule edit.")
 			return
 		}
-		b, _ := json.Marshal(in)
+		b, _ := json.Marshal(request)
 		var merged map[string]json.RawMessage
 		_ = json.Unmarshal(b, &merged)
 		for k, v := range patch {
@@ -188,16 +188,21 @@ func (a *apiV1) recorder(w http.ResponseWriter, r *http.Request, se *session) {
 			merged[k] = v
 		}
 		b, _ = json.Marshal(merged)
-		if json.Unmarshal(b, &in) != nil {
+		if json.Unmarshal(b, &request) != nil {
 			verror(w, 422, "validation_failed", "Invalid schedule fields.")
 			return
 		}
-	} else if decode(r, &in) != nil {
+	} else if decode(r, &request) != nil {
 		verror(w, 422, "validation_failed", "Invalid schedule.")
 		return
 	}
+	in := request.scheduleInput
 	if in.Rule.Kind == "" {
 		in.Rule.Kind = "once"
+	}
+	if request.Nightly != nil && *request.Nightly && in.Rule.Kind == "once" {
+		verror(w, 422, "validation_failed", "Use a repeating schedule for your Mini’s nightly stash.")
+		return
 	}
 	if _, e := time.LoadLocation(in.Zone); e != nil {
 		verror(w, 422, "validation_failed", "Choose a valid IANA time zone.")
@@ -206,7 +211,7 @@ func (a *apiV1) recorder(w http.ResponseWriter, r *http.Request, se *session) {
 	start, end, corrections, e := scheduleWindow(in, a.now())
 	snap, selectErr := a.selection(se, in.StationIDs)
 	if e != nil || selectErr != nil || !start.After(a.now()) || end.Sub(start) > 12*time.Hour || end.Sub(start) < time.Second || strings.TrimSpace(in.Name) == "" || len(in.Name) > 200 {
-		verror(w, 422, "validation_failed", "Choose future start/end times, one to six saved presets, and a window up to twelve hours.")
+		verror(w, 422, "validation_failed", "Choose future start/end times, one to six stations, and a window up to twelve hours.")
 		return
 	}
 	in.Starts, in.Ends = start, end
@@ -226,8 +231,18 @@ func (a *apiV1) recorder(w http.ResponseWriter, r *http.Request, se *session) {
 	schedule.NextStarts, schedule.NextEnds = start, end
 	schedule.Snapshots = snap
 	schedule.Corrections = corrections
+	nightly, initialized, e := a.selectedNightly(se.User, schedule.Library)
+	if e != nil {
+		verror(w, 503, "storage_unavailable", "Could not read the nightly selection.")
+		return
+	}
+	edit := nightlySelectionEdit(schedule, request.Nightly, nightly, initialized)
+	if len(edit) != 0 {
+		nightly = edit[0]
+	}
+	schedule.Nightly = schedule.ID == nightly
 	job := a.makeJob(schedule.ID+"-"+itoa(start.Unix()), schedule.ID, in, se, snap)
-	if e = a.saveScheduleJob(schedule, job); e != nil {
+	if e = a.saveScheduleJob(schedule, job, edit...); e != nil {
 		verror(w, 503, "storage_full", "Could not save schedule and reservation.")
 		return
 	}
@@ -241,7 +256,7 @@ func (a *apiV1) recorder(w http.ResponseWriter, r *http.Request, se *session) {
 }
 func (a *apiV1) checkReservation(w http.ResponseWriter, in scheduleInput, count int, exclude, user string) bool {
 	if !a.capacity(in, count, exclude) {
-		verror(w, 409, "capacity_conflict", "This window exceeds six simultaneous capture streams.")
+		verror(w, 409, "capacity_conflict", "This window exceeds the server’s simultaneous capture capacity.")
 		return false
 	}
 	v, e := a.storage()
@@ -259,7 +274,7 @@ func (a *apiV1) checkReservation(w http.ResponseWriter, in scheduleInput, count 
 			}
 		}
 	}
-	if e != nil || userErr != nil || estimateBytes(in.Ends.Sub(in.Starts), count) > min(v.Available, userAvailable) {
+	if e != nil || userErr != nil || a.estimateRecordingBytes(user, in.Ends.Sub(in.Starts), count) > min(v.Available, userAvailable) {
 		verror(w, 409, "storage_full", "There is not enough recording storage for this window.")
 		return false
 	}

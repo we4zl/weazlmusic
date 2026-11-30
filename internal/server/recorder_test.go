@@ -28,10 +28,10 @@ func TestRecorderDSTAndOvernightWindows(t *testing.T) {
 		}
 	}
 	now := time.Date(2026, 10, 3, 12, 0, 0, 0, time.UTC)
-	if overlapValid([]recordingWindow{{now, now.Add(time.Hour), 6}, {now.Add(time.Minute), now.Add(time.Hour), 1}}) {
+	if overlapValid([]recordingWindow{{now, now.Add(time.Hour), 12}, {now.Add(time.Minute), now.Add(time.Hour), 1}}, 12) {
 		t.Fatal("overlap accepted")
 	}
-	if !overlapValid([]recordingWindow{{now, now.Add(time.Hour), 6}, {now.Add(time.Hour), now.Add(2 * time.Hour), 6}}) {
+	if !overlapValid([]recordingWindow{{now, now.Add(time.Hour), 6}, {now.Add(time.Hour), now.Add(2 * time.Hour), 6}}, 12) {
 		t.Fatal("adjacent windows conflict")
 	}
 }
@@ -72,6 +72,7 @@ func TestRecorderManifestGapTimelineAndStop(t *testing.T) {
 }
 func TestRecorderMissedCapacityCancelAndOwnership(t *testing.T) {
 	h := setup(t)
+	h.app.Config.Handler.(*Server).cfg.CaptureStreams = 6
 	h.login("alice")
 	c := h.native("alice", "phone")
 	other := h.native("bob", "phone")

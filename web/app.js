@@ -1,3 +1,4 @@
+import {changePodAlbum, openPodAlbum, refreshPodLibrary, turnAlbumPage} from './pod-library.js';
 import {stopPodStatus,followPodBrowser,stopFollowingPod} from './pod-status.js';
 import {bindQuickActions, cancelQuickActions} from './quick-actions.js';
 import {state, $, esc, radioTrack, toast, track} from './state.js';
@@ -11,6 +12,7 @@ import {openLLMSettings} from './llm-settings.js';
 import {openAdminSettings} from './admin-settings.js';
 import {buildMood, cancelMood} from './mood.js';
 import {closeFlightRecorder} from './flight-recorder.js';
+import {flightAPI} from './flight-api.js';
 import {takeOnWe4zlP0D, continueOnDesktop} from './we4zlp0d.js';
 let searchTimer;
 function signedOut() {
@@ -26,8 +28,25 @@ function signedOut() {
 }
 async function action(button) {
   const d = button.dataset;
+  if (d.albumPage) {await turnAlbumPage(Number(d.albumPage));return;}
+  if (d.podAlbum) {openPodAlbum(d.podAlbum);return;}
+  if (d.albumSync) {await changePodAlbum(d.podId,d.albumSync);return;}
+  if (d.returnId) {
+    if (state.remote || state.remotePending) throw new Error('Select this browser as output first.');
+    const data = await library('getSong',{id:d.returnTrack});
+    if (!button.isConnected || !data.song) return;
+    await play({...track(data.song), position:Number(d.returnMs)/1000},false);
+    await flightAPI('portable/returned-bookmark','POST',{id:d.returnId});
+    if (button.isConnected) $('#pod-returned').hidden = true;
+    return;
+  }
   if (d.shelf) { const shelf = $('#fresh-shelf');shelf?.scrollBy({left:Number(d.shelf) * shelf.clientWidth * 0.8,behavior:'auto'}); }
   if (d.view) {clearTimeout(searchTimer);await navigate(d.view);}
+  if (d.podKind) {
+    if (d.podKind==='track') {const data=await library('getSong',{id:d.podId});await play(track(data.song));}
+    else {state[d.podKind]={id:d.podId};await navigate(d.podKind);}
+  }
+  if (d.artist !== undefined) {state.artist=state.artists[Number(d.artist)];await navigate('artist');}
   if (d.album !== undefined) {state.album = state.albums[Number(d.album)];await navigate('album');}
   if (d.playlist !== undefined) {state.playlist = state.playlists[Number(d.playlist)];await navigate('playlist');}
   if (d.play !== undefined) await play(state.tracks[Number(d.play)]);
@@ -36,7 +55,7 @@ async function action(button) {
   if (d.remove !== undefined) {state.queue.splice(Number(d.remove),1);renderQueue();renderPlayer();saveState();}
   if (d.move !== undefined) {const i = Number(d.move);[state.queue[i-1],state.queue[i]] = [state.queue[i],state.queue[i-1]];renderQueue();saveState();}
   if (d.queuePlay !== undefined) {const [t] = state.queue.splice(Number(d.queuePlay),1);await play(t);renderQueue();saveState();}
-  if (d.tab) {state.radioTab = d.tab;await navigate('radio');}
+  if (d.tab) {state.radioTab = d.tab;state.directoryQuery = '';await navigate('radio');}
   if (d.radio !== undefined) await play(radioTrack(state.visibleStations[Number(d.radio)]));
   if (d.preset !== undefined) {
     const entry = state.visibleStations[Number(d.preset)];let saved = state.stations.find(s => s.url === entry.url);
@@ -64,6 +83,9 @@ async function action(button) {
       break;
     }
     case 'retry': await navigate(state.view,state.query);break;
+    case 'pod-library-refresh': await refreshPodLibrary();break;
+    case 'radio-more': await navigate('radio','',true);break;
+    case 'browse-more': await navigate(state.view,'',true);break;
     case 'more': await navigate('albums','',true);break;
     case 'play-list': playList([...state.tracks]);break;
     case 'new-playlist': playlistDialog('new');break;

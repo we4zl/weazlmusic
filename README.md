@@ -23,13 +23,15 @@ The player firmware was developed from the ground up. Its player and board code 
 Boot the rig using Docker. This Compose file starts We4zlMusic only; run Navidrome separately on the same host or another reachable machine, then configure its URL under **Account → Installation settings**. No Navidrome URL is preconfigured.
 
 ```sh
-git pull --ff-only
-SOURCE_REVISION=$(git rev-parse HEAD) docker compose up -d
+git clone https://github.com/we4zl/weazlmusic.git
+cd weazlmusic
+docker compose up -d
 ```
 
-Compose always builds the source in your checkout, including when a local image
-already exists. Pull first to update that checkout from GitHub. The revision label
-records the supplied commit; it defaults to `unknown` when omitted. See
+The default Compose stack creates its own data volume and uses built-in settings.
+For an existing checkout, run `git pull --ff-only` before `docker compose up -d`.
+Compose builds the source in the checkout even when a local image already exists.
+Set `SOURCE_REVISION` to record the checked-out SHA in the optional image label. See
 [clean Compose verification](docs/DEPLOYMENT.md#verify-the-published-compose-build).
 
 Hit **http://localhost:4000**, or your machine's IP on port 4000. Compose publishes to `0.0.0.0:4000`.
@@ -88,7 +90,7 @@ Subweazl backend implementation tracking: [SOL_WORKBOOK.md](SOL_WORKBOOK.md). Na
 
 Flight Recorder lives under Internet Radio. Lock in up to six saved favorites and schedule rips (once, daily, or specific weekdays) within local IANA time zones. Default capture is 4 hours; max is 12. Sessions crossing midnight handle UTC and DST bounds automatically. Logging out or closing the UI does not kill the server capture. Restart resumes the remaining scheduled window and records unavailable time as gaps.
 
-Audio is ripped matching the `ipod.py` profile at a reduced bitrate: **FDK AAC-LC, 128 kbps, 44.1 kHz, stereo, M4A**. Six stations over six hours eats roughly 2.07 GB before packaging.
+The default recording profile is **FDK AAC-LC, 128 kbps, 44.1 kHz, stereo, M4A**. Six stations over six hours use roughly 2.07 GB before packaging. Set `CAPTURE_SOURCE_USER` to opt one account into preserving compatible AAC and MP3 broadcasts, or set `CAPTURE_SOURCE_AUDIO=true` to enable it for every account. Compatible audio is saved without re-encoding. Other broadcasts use the default recording profile.
 
 * **Storage Limits:** Configure `CAPTURE_BUDGET_BYTES`, `CAPTURE_ACCOUNT_BUDGET_BYTES`, `CAPTURE_RESERVE_BYTES`, and `CAPTURE_RETENTION_DAYS` in your Compose `.env`. Defaults: 20 GiB installation budget, 10 GiB per account, 1 GiB disk-free reserve, retention off.
 * **Chunking:** Capture holds 30-second recovery checkpoints. Finalization wraps contiguous audio into **~10-minute M4A files** without destructive re-encoding. Gaps and tails yield shorter files; existing finalized recordings stay unchanged. See [recording chunks](docs/RECORDER_CHUNKS.md).

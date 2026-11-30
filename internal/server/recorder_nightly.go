@@ -22,7 +22,7 @@ func nightlyID(id string) bool { return strings.HasPrefix(id, nightlyPrefix) }
 func (a *apiV1) configureNightly(source string) error {
 	id := nightlyPrefix + digest(source)[:24]
 	if err := a.get("schedule", id, "*", &a.nightly); err == nil {
-		return nil
+		return a.migrateNightlySelection(a.nightly)
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
@@ -91,21 +91,13 @@ func (a *apiV1) configureNightly(source string) error {
 	}
 	a.nightly = s
 	log.Printf("Nightly recorder scheduled %s to %s with %d stations", start, end, len(snaps))
-	return nil
+	return a.migrateNightlySelection(s)
 }
 
-func explicitOverlap(automatic recordingJob, rows []json.RawMessage) bool {
-	for _, raw := range rows {
-		var j recordingJob
-		if json.Unmarshal(raw, &j) != nil || nightlyID(j.ScheduleID) || j.Tombstone || j.State == "cancelled" || j.State == "failed" || j.State == "missed" {
-			continue
-		}
-		if j.Username == automatic.Username && j.Library == automatic.Library && j.Starts.Before(automatic.Ends) && automatic.Starts.Before(j.Ends) {
-			return true
-		}
-	}
-	return false
+func explicitlyScheduled(j recordingJob) bool {
+	return j.ScheduleID != "" && !nightlyID(j.ScheduleID)
 }
+
 func (a *apiV1) skipNightly(j recordingJob, why string) {
 	j.State = "cancelled"
 	j.StopReason = why
@@ -117,7 +109,29 @@ func (a *apiV1) skipNightly(j recordingJob, why string) {
 func (a *apiV1) nightlyFits(j recordingJob) bool {
 	v, e := a.storage()
 	u, r, err := a.accountStorage(j.Username)
-	return e == nil && err == nil && estimateBytes(j.Ends.Sub(a.now()), j.StationCount) <= min(v.Available, a.accountBudget()-u-r)
+	return e == nil && err == nil && a.estimateRecordingBytes(j.Username, j.Ends.Sub(a.now()), j.StationCount) <= min(v.Available, a.accountBudget()-u-r)
+}
+
+func (a *apiV1) nightlyEdition(j recordingJob) bool {
+	if j.ScheduleID == a.nightly.ID || j.ID == a.s.cfg.NightlySourceJob {
+		return true
+	}
+	if !explicitlyScheduled(j) {
+		return false
+	}
+	// Include an explicit recording only if it overlaps a nightly window,
+	// even once that window's automatic job has been purged.
+	cursor := j.Starts.Add(-24 * time.Hour)
+	for {
+		start, end, _, err := scheduleWindow(a.nightly.scheduleInput, cursor)
+		if err != nil || !start.After(cursor) || !start.Before(j.Ends) {
+			return false
+		}
+		if j.Starts.Before(end) {
+			return true
+		}
+		cursor = start
+	}
 }
 
 func (a *apiV1) serviceNightly(rows []json.RawMessage) {
@@ -126,16 +140,7 @@ func (a *apiV1) serviceNightly(rows []json.RawMessage) {
 	}
 	sweep := !a.now().Before(a.nextNightlySweep)
 	if !sweep {
-		activeNightly := false
-		for id := range a.active {
-			if strings.HasPrefix(id, a.nightly.ID+"-") {
-				activeNightly = true
-				break
-			}
-		}
-		if !activeNightly {
-			return
-		}
+		return
 	}
 	var newest recordingJob
 	var old []recordingJob
@@ -145,27 +150,15 @@ func (a *apiV1) serviceNightly(rows []json.RawMessage) {
 			continue
 		}
 		auto := j.ScheduleID == a.nightly.ID
-		if auto && j.State == "recording" && a.active[j.ID] != nil && j.StopReason == "" && explicitOverlap(j, rows) {
-			j.StopReason = "explicit_override"
-			j.State = "finalizing"
-			j.Version++
-			if err := a.put("job", j.ID, accountID(j.Username), j); err == nil {
-				a.active[j.ID]()
-			}
-		}
 		if auto && finalState(j.State) {
 			old = append(old, j)
 		}
-		if j.ManifestRevision != "" && j.Bytes > 0 && (j.State == "complete" || j.State == "partial") && j.StopReason != "explicit_override" && (newest.ID == "" || j.Starts.After(newest.Starts)) {
+		if j.ManifestRevision != "" && j.Bytes > 0 && (j.State == "complete" || j.State == "partial") && j.StopReason != "explicit_override" && (newest.ID == "" || j.Starts.After(newest.Starts)) && a.nightlyEdition(j) {
 			newest = j
 		}
 	}
-	if !sweep {
-		return
-	}
 	a.nextNightlySweep = a.now().Add(30 * time.Second)
 	if newest.ID == "" {
-		_ = os.Remove(filepath.Join(a.s.cfg.DataDir, "recordings", "overnight-pod.json"))
 		return
 	}
 	var manifest recordingManifest
@@ -193,7 +186,7 @@ func (a *apiV1) serviceNightly(rows []json.RawMessage) {
 				if seg.AssetID == "" || filepath.Base(seg.AssetID) != seg.AssetID {
 					return
 				}
-				info, e := os.Stat(filepath.Join(filepath.Dir(path), seg.AssetID+".m4a"))
+				info, e := os.Stat(filepath.Join(filepath.Dir(path), seg.filename()))
 				if e != nil || !info.Mode().IsRegular() || info.Size() != seg.Bytes {
 					return
 				}
@@ -213,8 +206,13 @@ func (a *apiV1) serviceNightly(rows []json.RawMessage) {
 			return
 		}
 	}
+	protected, err := a.preparedNightlySources()
+	if err != nil {
+		log.Printf("Read prepared nightly references: %v", err)
+		return
+	}
 	for _, j := range old {
-		if j.ID != newest.ID && j.Starts.Before(newest.Starts) {
+		if !protected[j.ID] && j.ID != newest.ID && j.Starts.Before(newest.Starts) {
 			if err := a.purgeNightly(j); err != nil {
 				log.Printf("overnight cleanup: %v", err)
 			}
@@ -225,7 +223,7 @@ func (a *apiV1) serviceNightly(rows []json.RawMessage) {
 // Delete the manifest and media handles atomically. The existing durable
 // garbage queue unlinks bytes and retries unfinished disk cleanup on restart.
 func (a *apiV1) purgeNightly(j recordingJob) error {
-	if !nightlyID(j.ScheduleID) || !finalState(j.State) {
+	if (!nightlyID(j.ScheduleID) && !j.Nightly) || !finalState(j.State) {
 		return errors.New("expected a finalized automatic recording")
 	}
 	owner := accountID(j.Username)
@@ -245,7 +243,7 @@ func (a *apiV1) purgeNightly(j recordingJob) error {
 			if filepath.Base(seg.AssetID) != seg.AssetID || seg.AssetID == "" {
 				return errors.New("invalid recording asset")
 			}
-			g.Paths = append(g.Paths, seg.AssetID+".m4a")
+			g.Paths = append(g.Paths, seg.filename())
 			if _, err = tx.Exec("DELETE FROM records WHERE kind='asset' AND id=? AND owner=?", seg.AssetID, owner); err != nil {
 				return err
 			}

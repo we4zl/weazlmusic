@@ -267,7 +267,7 @@ button[aria-pressed=true]{color:var(--yellow)}
 .pod-listening>section{min-width:0;padding:24px 18px 24px 0;border:0}.pod-listening .pod-recording{padding-left:24px;border-left:1px solid var(--line)}
 .pod-listening .section-title{margin:0 0 14px}.pod-listening .section-title h2{margin:0}
 #pod-edition strong{display:block;font-size:1.25rem}.pod-source,#pod-receipt{margin:12px 0}.pod-source .text-button{padding:0}
-#pod-music-status>strong,#pod-radio-ready{color:var(--mint)}.pod-recording progress{display:block;width:100%;accent-color:var(--mint)}
+#pod-music-status>strong{color:var(--mint)}.pod-recording progress{display:block;width:100%;accent-color:var(--mint)}
 .pod-crates .section-title{margin:0}.pod-crates p{margin:0 0 14px}
 .pod-discovery dl{display:flex;gap:28px;flex-wrap:wrap}.pod-discovery dt{font-weight:bold}.pod-discovery dd{margin:4px 0 0;color:var(--muted)}
 @media(max-width:720px){.pod-listening{grid-template-columns:1fr}.pod-listening .pod-recording{border:0;border-top:1px solid var(--line);padding-left:0}}
@@ -307,3 +307,11 @@ button[aria-pressed=true]{color:var(--yellow)}
 .pod-recording .text-button,.pod-source .text-button{color:#d0baf4}
 .pod-albums .album-card strong{font-size:16px;line-height:1.25}
 @container (max-width:610px){.pod-listening{grid-template-columns:1fr}.pod-listening .pod-recording{border:0;border-top:1px solid var(--line);padding-left:0}.pod-page .pod-banner{min-height:160px;background-position:65% center}.pod-banner>div{max-width:65%}.pod-stats{gap:8px}.pod-signal{padding:14px}}
+
+#pod-schedule:not(:empty){margin-top:12px}
+
+/* Explicitly sent selections stay separate from automatic recent albums. */
+.pod-sent-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin-bottom:24px}
+.pod-sent-list button{text-align:left;white-space:normal;overflow-wrap:anywhere}
+.pod-sent-list strong,.pod-sent-list small{display:block}
+.pod-sent-list small{margin-top:6px;font-size:14px}

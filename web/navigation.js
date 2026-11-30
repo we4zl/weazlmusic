@@ -1,3 +1,5 @@
+import {flightAPI} from './flight-api.js';
+import {radioDirectory} from './radio-directory.js';
 import {state, $, esc, track} from './state.js';
 import {api, library} from './api.js';
 import {renderMain, renderPlayer} from './render.js';
@@ -22,6 +24,18 @@ export async function navigate(view = state.view, query = '', more = false) {
     if (query) {
       const data = await library('search3',{query,songCount:100,albumCount:40,artistCount:0},signal);
       apply = () => {state.tracks = (data.searchResult3?.song || []).map(track);state.albums = data.searchResult3?.album || [];};
+    } else if (view === 'songs' || view === 'artists') {
+      const cursor=more ? state.browseCursor : '';
+      const data=await flightAPI('library/'+(view==='songs'?'tracks':'artists')+'?'+new URLSearchParams({limit:100,...(cursor?{cursor}:{})}), 'GET',undefined,undefined,signal);
+      apply=()=>{
+        const rows=view==='songs'?data.data.map(t=>track({...t,duration:t.durationMs/1000,coverArt:t.coverId})):data.data;
+        const key=view==='songs'?'tracks':'artists';
+        state[key]=more?[...state[key],...rows]:rows;
+        state.browseCursor=data.nextCursor || '';state.more=!!data.nextCursor;
+      };
+    } else if (view === 'artist') {
+      const {data}=await flightAPI('library/artists/'+encodeURIComponent(state.artist.id),'GET',undefined,undefined,signal);
+      apply=()=>{state.artist=data;state.albums=(data.albums||[]).map(a=>({...a,coverArt:a.coverId}));};
     } else if (view === 'we4zlp0d') {
       try {
         const data=await library('getAlbumList2',{type:'newest',size:12},signal);
@@ -53,9 +67,12 @@ export async function navigate(view = state.view, query = '', more = false) {
     } else if (view === 'playlist') {
       const data = await library('getPlaylist',{id:state.playlist.id},signal);
       apply = () => {state.playlist = data.playlist;state.tracks = (data.playlist?.entry || []).map(track);};
-    } else if (view === 'radio' && ['SomaFM','Icecast'].includes(state.radioTab)) {
-      const data = await api(`radio/directory?${new URLSearchParams({source:state.radioTab.toLowerCase(),q:state.directoryQuery || ''})}`,'GET',undefined,signal);
-      apply = () => {state.directory = data;};
+    } else if (view === 'radio' && ['SomaFM','Xiph'].includes(state.radioTab)) {
+      const page = await radioDirectory(state.radioTab, state.directoryQuery || '', signal, more ? state.directoryCursor : '');
+      apply = () => {
+        state.directory = more ? [...state.directory, ...page.data] : page.data;
+        state.directoryCursor = page.nextCursor;
+      };
     }
     if (id !== requestID) return;
     apply();

@@ -67,6 +67,7 @@ func normalize(kind string, o map[string]any) map[string]any {
 		n["discNumber"] = o["discNumber"]
 		n["trackNumber"] = o["track"]
 		n["bitRateKbps"] = o["bitRate"]
+		n["byteLength"] = number(o["size"])
 		n["mediaRevision"] = nil
 	case "album":
 		for _, k := range []string{"name", "artist", "artistId", "year", "genre", "songCount"} {

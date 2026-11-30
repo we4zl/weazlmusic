@@ -28,6 +28,23 @@ func TestNamedPodsAreOwnedAndIndependent(t *testing.T) {
 		return v
 	}
 	left, right := register("Pocket"), register("Car")
+	api := h.app.Config.Handler.(*Server).v1
+	api.nightly = recordingSchedule{ID: "original", Username: "alice", Library: alice.Library}
+	for _, check := range []struct {
+		access string
+		pod    string
+		legacy bool
+		count  int
+	}{{alice.Access, "", true, 2}, {alice.Access, right.Device.ID, true, 2}, {bob.Access, "", false, 0}} {
+		code, body, _ := h.vrequest("GET", "portable/status", nil, check.access, map[string]string{"X-Weazl-Pod": check.pod})
+		status := decodeData[struct {
+			LegacyDock bool
+			Devices    []namedPod
+		}](t, body)
+		if code != 200 || status.LegacyDock != check.legacy || len(status.Devices) != check.count {
+			t.Fatalf("unexpected player list: %d, legacy=%t, count=%d", code, status.LegacyDock, len(status.Devices))
+		}
+	}
 	header := map[string]string{"X-Weazl-Pod": left.Device.ID}
 	if code, _, _ := h.vrequest("PATCH", "portable/devices", map[string]string{"name": "Travel"}, alice.Access, header); code != 200 {
 		t.Fatal(code)

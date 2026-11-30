@@ -10,6 +10,20 @@ import (
 	"time"
 )
 
+type directoryStation struct {
+	station
+	Genre string `json:"genre,omitempty"`
+	Image string `json:"image,omitempty"`
+}
+
+func somaArtwork(id string) string {
+	switch id {
+	case "defcon", "groovesalad", "indiepop", "deepspaceone", "metal", "seventies", "lush", "secretagent":
+		return "/station-" + id + ".webp"
+	}
+	return ""
+}
+
 func (s *Server) directory(w http.ResponseWriter, r *http.Request, se *session) {
 	source := r.URL.Query().Get("source")
 	endpoint := "https://api.somafm.com/channels.json"
@@ -36,12 +50,14 @@ func (s *Server) directory(w http.ResponseWriter, r *http.Request, se *session) 
 		fail(w, 502, "Radio directory is unavailable")
 		return
 	}
-	q := strings.ToLower(r.URL.Query().Get("q"))
-	out := []station{}
+	q := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
+	out := []directoryStation{}
 	if source == "somafm" {
 		var data struct {
 			Channels []struct {
+				ID        string `json:"id"`
 				Title     string `json:"title"`
+				Genre     string `json:"genre"`
 				Playlists []struct {
 					URL    string `json:"url"`
 					Format string `json:"format"`
@@ -53,12 +69,12 @@ func (s *Server) directory(w http.ResponseWriter, r *http.Request, se *session) 
 			return
 		}
 		for _, c := range data.Channels {
-			if !strings.Contains(strings.ToLower(c.Title), q) {
+			if !strings.Contains(strings.ToLower(c.Title+" "+c.Genre), q) {
 				continue
 			}
 			for _, p := range c.Playlists {
 				if p.Format == "mp3" && validRadioURL(p.URL) == nil {
-					out = append(out, station{Name: c.Title, URL: p.URL})
+					out = append(out, directoryStation{station: station{Name: c.Title, URL: p.URL}, Genre: c.Genre, Image: somaArtwork(c.ID)})
 					break
 				}
 			}
@@ -92,7 +108,7 @@ func (s *Server) directory(w http.ResponseWriter, r *http.Request, se *session) 
 				return
 			}
 			if row.Name != "" && strings.Contains(strings.ToLower(row.Name+" "+row.Genre), q) && validRadioURL(row.URL) == nil {
-				out = append(out, station{Name: row.Name, URL: row.URL})
+				out = append(out, directoryStation{station: station{Name: row.Name, URL: row.URL}, Genre: row.Genre})
 			}
 		}
 	}

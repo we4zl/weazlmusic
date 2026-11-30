@@ -41,8 +41,17 @@ function json(res,value){res.setHeader('Content-Type','application/json');res.en
  // Seek and station switch preserve position; pending downloads are aborted on stop.
  await page.evaluate(()=>flight.toggleFlight());await page.evaluate(()=>flight.seekFlight(400000));assert.ok(Math.abs(await page.evaluate(()=>state.flightPlayback.position())-400000)<50);
  await page.locator('[data-flight-station="b"]').click();assert.ok(Math.abs(await page.evaluate(()=>state.flightPlayback.position())-400000)<100);assert.equal(await page.locator('#now-title').innerText(),'Second station');
- // Real capture gaps keep their original timeline and resume at the next segment.
- await page.evaluate(()=>flight.seekFlight(9400));await page.evaluate(()=>flight.toggleFlight());await page.waitForFunction(()=>state.flightPlayback.gap===true,{},{timeout:3000});await page.waitForFunction(()=>state.flightPlayback.gap===false&&state.flightPlayback.position()>12032,{},{timeout:5000});
+ // Real capture gaps skip to the available station at the same time.
+ await page.evaluate(()=>flight.seekFlight(9400));await page.evaluate(()=>flight.toggleFlight());
+ await page.waitForFunction(()=>state.flightPlayback.station==='a',null,{timeout:4000});
+ const fallback=await page.evaluate(()=>state.flightPlayback.position());
+ assert.ok(fallback>=10032&&fallback<12032,'skip keeps the clock inside the expected gap');
+ assert.equal(await page.locator('[data-flight-station="b"]').isDisabled(),true);
+ await page.waitForFunction(()=>state.flightPlayback.position()>12032,null,{timeout:6000});
+ const beforeReturn=await page.evaluate(()=>state.flightPlayback.position());
+ await page.locator('[data-flight-station="b"]').click();
+ assert.ok(await page.evaluate(()=>state.flightPlayback.position())>=beforeReturn-35);
+ assert.equal(await page.locator('#now-title').innerText(),'Second station');
  delay=400;await page.evaluate(()=>{flight.seekFlight(600000);});await page.waitForTimeout(50);await page.evaluate(()=>flight.stopFlightPlayback());await page.waitForTimeout(600);assert.equal(await page.evaluate(()=>state.flightPlayback),null);assert.equal(await page.evaluate(()=>audio.getAttribute('src')),null);
  // Compatibility path still prefetches larger buffers without requiring MSE.
  delay=0;const legacy=await browser.newPage();await legacy.addInitScript(()=>{window.MediaSource=undefined;window.ManagedMediaSource=undefined;});await legacy.goto('http://127.0.0.1:'+server.address().port);

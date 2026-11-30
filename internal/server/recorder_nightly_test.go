@@ -14,7 +14,8 @@ func TestOvernightRollover(t *testing.T) {
 	a := h.app.Config.Handler.(*Server).v1
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	now := time.Now().UTC()
+	now := time.Date(2026, 11, 24, 7, 0, 0, 0, time.UTC)
+	a.now = func() time.Time { return now }
 	se := &session{User: "alice"}
 	owner := accountID(se.User)
 	stations := []nativeStation{{ID: "one", Name: "One", URL: "https://radio.example/one", Preset: true}}
@@ -25,6 +26,7 @@ func TestOvernightRollover(t *testing.T) {
 	if err := a.put("job", seed.ID, owner, seed); err != nil {
 		t.Fatal(err)
 	}
+	a.s.cfg.NightlySourceJob = seed.ID
 	if err := a.configureNightly(seed.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -56,8 +58,8 @@ func TestOvernightRollover(t *testing.T) {
 		a.finalize(&j)
 		return j
 	}
-	explicit := makeDone("manual", "", 80*time.Hour)
-	first := makeDone("night1", s.ID, 72*time.Hour)
+	seed = makeDone(seed.ID, "", 96*time.Hour)
+	manualDone := makeDone("manual", "", 80*time.Hour)
 	sweep := func() {
 		rows, err := a.list("job", "*")
 		if err != nil {
@@ -67,17 +69,6 @@ func TestOvernightRollover(t *testing.T) {
 		a.serviceNightly(rows)
 		a.cleanupRecordingGarbage(999)
 	}
-	sweep()
-	var got recordingJob
-	if a.get("job", first.ID, owner, &got) != nil {
-		t.Fatal("last playable was expired after 24 hours")
-	}
-	fail := a.makeJob("failed-night", s.ID, scheduleInput{Starts: now.Add(-48 * time.Hour), Ends: now.Add(-44 * time.Hour)}, se, stations)
-	if err := a.put("job", fail.ID, owner, fail); err != nil {
-		t.Fatal(err)
-	}
-	a.finalize(&fail)
-	sweep()
 	manifest := func() recordingManifest {
 		var m recordingManifest
 		b, e := os.ReadFile(filepath.Join(a.s.cfg.DataDir, "recordings", "overnight-pod.json"))
@@ -89,29 +80,62 @@ func TestOvernightRollover(t *testing.T) {
 		}
 		return m
 	}
+	sweep()
+	if manifest().Session != seed.ID {
+		t.Fatal("nightly source was not published as the initial fallback")
+	}
+	first := makeDone("night1", s.ID, 72*time.Hour)
+	sweep()
+	var got recordingJob
+	if a.get("job", first.ID, owner, &got) != nil {
+		t.Fatal("last playable was expired after 24 hours")
+	}
+	fail := a.makeJob("failed-night", s.ID, scheduleInput{Starts: now.Add(-48 * time.Hour), Ends: now.Add(-44 * time.Hour)}, se, stations)
+	if err := a.put("job", fail.ID, owner, fail); err != nil {
+		t.Fatal(err)
+	}
+	a.finalize(&fail)
+	sweep()
 	if manifest().Session != first.ID {
 		t.Fatal("failed night replaced the dial")
 	}
-	override := makeDone("explicit-replacement", "", 24*time.Hour)
+	manualNewer := makeDone("manual-newer", "", 25*time.Hour)
+	daytime := makeDone("explicit-daytime", "scheduled-daytime", 38*time.Hour)
 	sweep()
-	if manifest().Session != override.ID {
-		t.Fatal("explicit recording unavailable for sync")
+	if manifest().Session != first.ID {
+		t.Fatal("an unrelated recording replaced the nightly edition")
 	}
-	if a.get("job", first.ID, owner, &got) == nil {
-		t.Fatal("old auto still exists")
+	next := makeDone("night2", s.ID, 24*time.Hour)
+	sweep()
+	if manifest().Session != next.ID {
+		t.Fatal("next playable nightly edition was not published")
 	}
-	for _, j := range []recordingJob{explicit, override} {
-		if a.get("job", j.ID, owner, &got) != nil {
-			t.Fatal("removed explicit session")
+	for _, j := range []recordingJob{first, fail} {
+		if a.get("job", j.ID, owner, &got) == nil {
+			t.Fatal("old automatic session still exists", j.ID)
 		}
 	}
 	if _, e := os.Stat(filepath.Join(a.s.cfg.DataDir, "recordings", first.Stations[0].Segments[0].AssetID+".m4a")); !os.IsNotExist(e) {
 		t.Fatal("old bytes survived", e)
 	}
-	// A manual request arriving during capture preempts only the automatic job.
-	active := a.makeJob(s.ID+"-active", s.ID, scheduleInput{Starts: now, Ends: now.Add(time.Hour)}, se, stations)
+	override := makeDone("explicit-replacement", "scheduled-override", 0)
+	sweep()
+	if manifest().Session != override.ID {
+		t.Fatal("explicit recording unavailable for sync")
+	}
+	if a.get("job", next.ID, owner, &got) == nil {
+		t.Fatal("overridden automatic session still exists")
+	}
+	for _, j := range []recordingJob{seed, manualDone, manualNewer, daytime, override} {
+		if a.get("job", j.ID, owner, &got) != nil {
+			t.Fatal("removed explicit session")
+		}
+	}
+	// Admitted schedules may overlap, including the migrated automatic job.
+	start := now.Add(24 * time.Hour)
+	active := a.makeJob(s.ID+"-active", s.ID, scheduleInput{Starts: start, Ends: start.Add(time.Hour)}, se, stations)
 	active.State = "recording"
-	manual := a.makeJob("manual-now", "", scheduleInput{Starts: now, Ends: active.Ends}, se, stations)
+	manual := a.makeJob("manual-now", "", scheduleInput{Starts: start, Ends: active.Ends}, se, stations)
 	_ = a.put("job", active.ID, owner, active)
 	_ = a.put("job", manual.ID, owner, manual)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -119,7 +143,44 @@ func TestOvernightRollover(t *testing.T) {
 	a.active[active.ID] = cancel
 	defer delete(a.active, active.ID)
 	sweep()
-	if ctx.Err() == nil || a.get("job", active.ID, owner, &got) != nil || got.StopReason != "explicit_override" {
-		t.Fatal("manual did not preempt")
+	if ctx.Err() != nil || a.get("job", active.ID, owner, &got) != nil || got.State != "recording" {
+		t.Fatal("record-now preempted the nightly capture")
+	}
+	manual.ScheduleID = "scheduled-now"
+	if err := a.put("job", manual.ID, owner, manual); err != nil {
+		t.Fatal(err)
+	}
+	sweep()
+	if ctx.Err() != nil || a.get("job", active.ID, owner, &got) != nil || got.State != "recording" {
+		t.Fatal("schedule incorrectly preempted the nightly capture")
+	}
+}
+
+func TestOvernightCaptureStorage(t *testing.T) {
+	h := setup(t)
+	a := h.app.Config.Handler.(*Server).v1
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	now := a.now()
+	se := &session{User: "alice"}
+	in := scheduleInput{Starts: now, Ends: now.Add(time.Hour)}
+	stations := []nativeStation{{ID: "one"}, {ID: "two"}}
+	auto := a.makeJob("nightly", nightlyPrefix+"test", in, se, stations)
+	explicit := a.makeJob("explicit", "scheduled", in, se, stations)
+	limit := explicit.Reserved / int64(len(stations))
+	if auto.Reserved != 0 || !a.recordingSegmentFits(auto, 0, limit) || a.recordingSegmentFits(auto, limit, 1) {
+		t.Fatal("nightly storage should allow segments within its per-station limit without reserving space")
+	}
+	if err := a.put("job", explicit.ID, accountID(se.User), explicit); err != nil {
+		t.Fatal(err)
+	}
+	a.s.cfg.AccountBudgetBytes = explicit.Reserved
+	if a.recordingSegmentFits(auto, 0, 1) || !a.recordingSegmentFits(explicit, 0, 1) {
+		t.Fatal("nightly capture must leave the account's explicit reservation available")
+	}
+	a.s.cfg.AccountBudgetBytes = explicit.Reserved + limit
+	a.s.cfg.CaptureBudgetBytes = explicit.Reserved
+	if a.recordingSegmentFits(auto, 0, 1) || !a.recordingSegmentFits(explicit, 0, 1) {
+		t.Fatal("nightly capture must leave the server's explicit reservation available")
 	}
 }

@@ -15,11 +15,12 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
     await page.locator('[name=password]').fill('test-password');
     await page.getByRole('button',{name:'Sign in',exact:false}).click();
     await page.getByRole('navigation').getByRole('button',{name:'We4zlP0D',exact:true}).click();
-    await page.getByRole('heading',{name:'We4zlP0D',exact:true}).waitFor();
+    await page.locator('h1#pod-player-name').waitFor();
     assert.equal(await page.locator('[data-view=we4zlp0d]').getAttribute('aria-current'),'page');
-    await page.locator('.pod-return img').evaluate(img => img.decode());
-    await page.getByRole('heading',{name:'Deep in the Crates'}).waitFor();
-    await page.locator('.pod-albums .album-card').first().waitFor();
+    await page.locator('.pod-drive-art').evaluate(img => img.decode());
+    await page.locator('.pod-discovery summary').filter({hasText:'Deep in the Crates'}).waitFor();
+    await page.locator('.pod-crates-strip .pod-album-open').first().waitFor();
+    await page.locator('.pod-dock-report summary').click();
     await page.getByText('No paired music dock for this library.').waitFor();
     await page.evaluate(async () => {
       const {flightAPI} = await import('/flight-api.js');

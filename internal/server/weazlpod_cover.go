@@ -76,45 +76,54 @@ func coverRGB565(raw []byte) ([]byte, error) {
 	return out, nil
 }
 
-func (a *apiV1) podCover(w http.ResponseWriter, r *http.Request, se *session, ml mediaLease) {
-	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+type coverReadError struct {
+	status        int
+	code, message string
+}
+
+func (a *apiV1) loadPodCover(ctx context.Context, se *session, resource string) ([]byte, *coverReadError) {
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	select {
 	case podCoverSlots <- struct{}{}:
 		defer func() { <-podCoverSlots }()
 	default:
-		w.Header().Set("Retry-After", "1")
-		verror(w, 429, "busy", "Thumbnail workers are busy; retry shortly.")
-		return
+		return nil, &coverReadError{429, "busy", "Thumbnail workers are busy; retry shortly."}
 	}
-	q := url.Values{"id": {ml.Resource}, "size": {"112"}}
+	q := url.Values{"id": {resource}, "size": {"112"}}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.s.endpoint(se, "getCoverArt", q), nil)
 	if err != nil {
-		verror(w, 502, "upstream_unavailable", "Cover is unavailable.")
-		return
+		return nil, &coverReadError{502, "upstream_unavailable", "Cover is unavailable."}
 	}
 	res, err := a.s.upstream.Do(req)
 	if err != nil {
-		verror(w, 502, "upstream_unavailable", "Cover is unavailable.")
-		return
+		return nil, &coverReadError{502, "upstream_unavailable", "Cover is unavailable."}
 	}
 	defer res.Body.Close()
 	if res.StatusCode == http.StatusNotFound {
-		verror(w, 404, "not_found", "Cover is unavailable.")
-		return
+		return nil, &coverReadError{404, "not_found", "Cover is unavailable."}
 	}
 	if res.StatusCode != http.StatusOK {
-		verror(w, 502, "upstream_rejected", "Cover request failed.")
-		return
+		return nil, &coverReadError{502, "upstream_rejected", "Cover request failed."}
 	}
 	raw, err := io.ReadAll(io.LimitReader(res.Body, podCoverMaxInput+1))
 	if err != nil {
-		verror(w, 502, "upstream_unavailable", "Cover transfer failed.")
-		return
+		return nil, &coverReadError{502, "upstream_unavailable", "Cover transfer failed."}
 	}
 	pixels, err := coverRGB565(raw)
 	if err != nil {
-		verror(w, 502, "invalid_cover", "Cover could not be decoded within the thumbnail limits.")
+		return nil, &coverReadError{502, "invalid_cover", "Cover could not be decoded within the thumbnail limits."}
+	}
+	return pixels, nil
+}
+
+func (a *apiV1) podCover(w http.ResponseWriter, r *http.Request, se *session, ml mediaLease) {
+	pixels, err := a.loadPodCover(r.Context(), se, ml.Resource)
+	if err != nil {
+		if err.status == 429 {
+			w.Header().Set("Retry-After", "1")
+		}
+		verror(w, err.status, err.code, err.message)
 		return
 	}
 	hash := sha256.Sum256(pixels)

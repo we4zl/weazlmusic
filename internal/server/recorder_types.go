@@ -31,6 +31,7 @@ type recordingSchedule struct {
 	Snapshots   []nativeStation `json:"stationSnapshots"`
 	Corrections []string        `json:"timeCorrections"`
 	Error       string          `json:"error,omitempty"`
+	Nightly     bool            `json:"nightly"`
 }
 type stationProgress struct {
 	Station   nativeStation       `json:"station"`
@@ -62,6 +63,7 @@ type recordingJob struct {
 	Deleted          bool              `json:"-"`
 	Tombstone        bool              `json:"deleted"`
 	Reserved         int64             `json:"reservedBytes"`
+	Nightly          bool              `json:"nightly,omitempty"`
 }
 type recordingSegment struct {
 	ID          string `json:"id"`
@@ -73,7 +75,16 @@ type recordingSegment struct {
 	Hash        string `json:"sha256"`
 	ContentType string `json:"contentType"`
 	Codec       string `json:"codec"`
+	Original    bool   `json:"original,omitempty"`
 }
+
+func (s recordingSegment) filename() string {
+	if s.Codec == "mp3" {
+		return s.AssetID + ".mp3"
+	}
+	return s.AssetID + ".m4a"
+}
+
 type recordingGap struct {
 	Start    int64  `json:"startMs"`
 	Duration int64  `json:"durationMs"`

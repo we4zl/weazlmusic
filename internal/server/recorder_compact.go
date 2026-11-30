@@ -30,7 +30,8 @@ func recordingGroups(segments []recordingSegment) [][]recordingSegment {
 			group := groups[len(groups)-1]
 			last := group[len(group)-1]
 			gap := s.Start - last.Start - last.Duration
-			if gap >= 0 && gap <= 1 && s.Start+s.Duration-group[0].Start <= recordingChunkMs+25 && s.Codec == last.Codec && s.ContentType == last.ContentType {
+			if gap >= 0 && gap <= 1 && s.Start+s.Duration-group[0].Start <= recordingChunkMs+25 &&
+				s.Codec == last.Codec && s.ContentType == last.ContentType && s.Original == last.Original {
 				groups[len(groups)-1] = append(group, s)
 				continue
 			}
@@ -51,7 +52,7 @@ func (a *apiV1) compactRecording(ctx context.Context, j *recordingJob) []recordi
 			if ctx.Err() != nil {
 				return replacements
 			}
-			if len(group) < 2 {
+			if len(group) < 2 || group[0].Codec == "mp3" || group[0].Original {
 				result = append(result, group...)
 				continue
 			}
@@ -149,7 +150,7 @@ func (a *apiV1) compactGroup(parent context.Context, j recordingJob, station str
 		return
 	}
 	var duration int64
-	if duration, err = probeMedia(output); err != nil {
+	if duration, err = probeRecordingAudio(output, a.s.cfg.CaptureSourceAudio); err != nil {
 		return
 	}
 	if duration < span-1 || duration > span+25 {
@@ -185,6 +186,7 @@ func (a *apiV1) compactGroup(parent context.Context, j recordingJob, station str
 	}
 	checksum := hex.EncodeToString(hash.Sum(nil))
 	asset = assetRecord{id, j.ID, id + ".m4a", size, checksum, duration}
-	segment = recordingSegment{id, id, start, span, 0, size, checksum, "audio/mp4", "aac-lc"}
+	segment = recordingSegment{ID: id, AssetID: id, Start: start, Duration: span, Bytes: size,
+		Hash: checksum, ContentType: "audio/mp4", Codec: "aac-lc"}
 	return
 }

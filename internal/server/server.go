@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"io/fs"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -20,6 +21,9 @@ type Config struct {
 	Now                  func() time.Time
 	DisableWorkers       bool
 	CaptureBudgetBytes   int64
+	CaptureStreams       int
+	CaptureSourceAudio   bool
+	CaptureSourceUser    string
 	AccountBudgetBytes   int64
 	ReserveBytes         int64
 	RetentionDays        int
@@ -73,6 +77,21 @@ func New(cfg Config, assets fs.FS) (http.Handler, error) {
 	s.downloadSlots = make(chan struct{}, 2)
 	mux := http.NewServeMux()
 	s.v1.routes(mux)
+	dock := http.StripPrefix("/api/pod-dock", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		host, _, _ := net.SplitHostPort(r.RemoteAddr)
+		if r.TLS == nil && !net.ParseIP(host).IsLoopback() {
+			verror(w, 403, "secure_transport_required", "Connect the dock over HTTPS or its private SSH transport.")
+			return
+		}
+		if r.Header.Get("X-Weazl-Pod-Key") == "" {
+			verror(w, 403, "unpaired", "Pair this player first.")
+			return
+		}
+		s.v1.dockRequest(w, r)
+	}))
+	for _, method := range []string{"GET", "PUT", "POST"} {
+		mux.Handle(method+" /api/pod-dock/", dock)
+	}
 	mux.HandleFunc("GET /api/v1/media/assets/{id}", s.v1.asset)
 	mux.HandleFunc("HEAD /api/v1/media/assets/{id}", s.v1.asset)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { jsonOut(w, 200, map[string]string{"status": "ok"}) })

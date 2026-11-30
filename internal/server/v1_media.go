@@ -237,10 +237,14 @@ func (a *apiV1) asset(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		defer f.Close()
-		w.Header().Set("Content-Type", "audio/mp4")
+		contentType := "audio/mp4"
+		if filepath.Ext(ar.Path) == ".mp3" {
+			contentType = "audio/mpeg"
+		}
+		w.Header().Set("Content-Type", contentType)
 		w.Header().Set("ETag", `"`+ar.Hash+`"`)
 		w.Header().Set("Cache-Control", "private, max-age=0, must-revalidate")
-		http.ServeContent(w, r, ar.ID+".m4a", time.Time{}, f)
+		http.ServeContent(w, r, ar.Path, time.Time{}, f)
 		return
 	}
 	if ml.Kind == "radioLive" {

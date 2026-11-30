@@ -3,7 +3,7 @@ import {uuid,browserDevice} from './device.js';
 export async function flightAPI(path, method='GET', body, version, signal, writer) {
   const headers=path.startsWith('portable/') ? {'X-Weazl-Device':browserDevice()} : {};
   const selected=selectedPod();
-  if(selected && ['portable/status','portable/send','portable/source','portable/checkpoint','portable/devices','portable/verify'].includes(path))headers['X-Weazl-Pod']=selected;
+  if(selected && ['portable/status','portable/library','portable/send','portable/source','portable/checkpoint','portable/devices','portable/verify','portable/returned-bookmark'].includes(path))headers['X-Weazl-Pod']=selected;
   if(writer)headers['X-Weazl-Writer']=writer;
   if(method!=='GET'){headers['X-Weazl-Request']='1';headers['Content-Type']='application/json';headers['Idempotency-Key']=uuid();}
   if(version!==undefined)headers['If-Match']=`"v${version}"`;

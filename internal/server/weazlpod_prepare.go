@@ -179,7 +179,18 @@ func (a *apiV1) podBuild(ctx context.Context, se *session, j podPreparation) (po
 	if err != nil {
 		return podRepresentation{}, "storage_full"
 	}
-	rep, err := a.podPublish(ctx, se, source, hash)
+	if j.PackedProfile != "" {
+		rep, err := a.podPublishPacked(ctx, se, source, hash, j.PackedProfile)
+		if err != nil {
+			return rep, "prepare_failed"
+		}
+		return rep, ""
+	}
+	kbps := j.Bitrate
+	if kbps == 0 {
+		kbps = 128
+	}
+	rep, err := a.podPublishRate(ctx, se, source, hash, kbps)
 	if err != nil {
 		return rep, "transcode_failed"
 	}

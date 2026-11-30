@@ -14,7 +14,9 @@ func TestPodSendDelivery(t *testing.T) {
 	alice, bob := h.native("alice", "source"), h.native("bob", "other")
 	a := h.app.Config.Handler.(*Server).v1
 	pair := recordingSchedule{ID: "dock", Username: "alice", Library: alice.Library}
+	a.mu.Lock()
 	a.nightly = pair
+	a.mu.Unlock()
 	item := podSend{Kind: "playlist", ID: "mix", Name: "Mix", Tracks: []string{"one", "two", "one"}}
 	if code, _, _ := h.vrequest("POST", "portable/send", item, bob.Access, nil); code != 403 {
 		t.Fatal(code)
@@ -40,7 +42,9 @@ func TestPodSendDelivery(t *testing.T) {
 	send()
 	h.restart()
 	a = h.app.Config.Handler.(*Server).v1
+	a.mu.Lock()
 	a.nightly = pair
+	a.mu.Unlock()
 	first := read()
 	if len(first) != 1 || len(first[0].Tracks) != 3 {
 		t.Fatal(first)

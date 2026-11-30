@@ -4,6 +4,17 @@ import {renderPlayer} from './render.js';
 import {flightAPI,flightIdentity} from './flight-api.js';
 import {FlightBuffer,bufferChoices,bufferMinutes,saveBufferMinutes} from './flight-buffer.js';
 let playback,timer,version=0;
+function hasCapture(track, offset) {
+ return track.segments.some(s=>s.startMs<=offset&&offset<s.startMs+s.durationMs);
+}
+function availableStation(p, offset) {
+ const tracks=p.manifest.tracks;
+ const first=tracks.findIndex(t=>t.stationId===p.station);
+ for(let i=0;i<tracks.length;i++){
+  const track=tracks[(first+i)%tracks.length];
+  if(hasCapture(track,offset))return track;
+ }
+}
 function position(){
  const p=playback;if(!p)return 0;
  const value=p.loading||p.waitingFor?p.offset:p.gap?p.offset+(p.paused?0:performance.now()-p.anchor):p.buffer.position();
@@ -51,8 +62,11 @@ export async function toggleFlight(){
 async function playAudio(p){try{await audio.play();}catch(e){if(playback===p&&e.name!=='AbortError'){p.paused=true;toast('Recording playback could not start.');render();}}}
 async function selectAudio(){
  const p=playback;if(!p)return;const request=++version;p.loading=true;p.gap=false;p.waitingFor=null;p.error='';p.buffer?.close();audio.pause();
+ const available=availableStation(p,p.offset);
+ if(available&&available.stationId!==p.station)p.station=available.stationId;
  const track=p.manifest.tracks.find(s=>s.stationId===p.station);
  p.buffer=new FlightBuffer(audio,track,p.manifest.durationMs,p.minutes,e=>{if(playback===p){p.error=e?.message||'';update();}});
+ update();
  try{
   const seg=await p.buffer.open(p.offset);if(request!==version||playback!==p)return;
   p.gap=!seg||seg.startMs>p.offset+2;p.anchor=performance.now();p.loading=false;
@@ -73,12 +87,19 @@ async function tick(){
  const p=playback;if(!p)return;
  if(!p.loading&&!p.paused){
   const t=position(),segments=p.buffer.track.segments;
-  if(p.gap||p.waitingFor){const next=p.waitingFor||segments.find(s=>s.startMs>=p.offset-2);if(next&&t>=next.startMs)await leaveGapOrAdvance(p,next);}
+  if(p.gap||p.waitingFor){
+   const alternative=availableStation(p,t);
+   if(p.gap&&alternative&&alternative.stationId!==p.station){p.offset=t;p.station=alternative.stationId;await selectAudio();}
+   else{const next=p.waitingFor||segments.find(s=>s.startMs>=p.offset-2);if(next&&t>=next.startMs)await leaveGapOrAdvance(p,next);}
+  }
   else if(!audio.seeking&&(audio.readyState<3||audio.ended)){
    // MSE can stop its clock slightly before a gap while queued audio drains.
    const previous=segments.find(s=>Math.abs(s.startMs+s.durationMs-t)<250);
    if(previous){const end=previous.startMs+previous.durationMs,next=segments.find(s=>s.startMs>=end-2&&s!==previous);
-    if(!next||next.startMs>end+2){p.offset=t;p.anchor=performance.now();p.gap=true;}
+    if(!next||next.startMs>end+2){p.offset=Math.max(t,end);p.anchor=performance.now();p.gap=true;
+     const alternative=availableStation(p,p.offset);
+     if(alternative&&alternative.stationId!==p.station){p.station=alternative.stationId;await selectAudio();}
+    }
     else if(!p.buffer.continuous&&audio.ended)await leaveGapOrAdvance(p,next);
    }
   }
@@ -92,6 +113,13 @@ function update(){
  const label=$('#flight-position');if(label)label.textContent=`${duration(t/1000)} / ${duration(p.manifest.durationMs/1000)} · ${track.name} · ${duration((p.buffer?.ahead(t)||0)/1000)} buffered`;
  if($('#flight-seek'))$('#flight-seek').value=t;
  if($('#flight-gap'))$('#flight-gap').textContent=p.error|| (p.gap?'No recording at this time':p.loading||p.waitingFor||(!p.paused&&audio.readyState<3)?'Buffering…':'');
+ for(const button of document.querySelectorAll('[data-flight-station]')){
+  const option=p.manifest.tracks.find(s=>s.stationId===button.dataset.flightStation);
+  const captured=hasCapture(option,t);
+  button.disabled=!captured&&option.stationId!==p.station;
+  button.setAttribute('aria-pressed',String(option.stationId===p.station));
+  button.title=captured?'':'Capture gap at this point';
+ }
  $('#elapsed').textContent=duration(t/1000);$('#seek').value=t/p.manifest.durationMs*100;
  if(p.inGap!==p.gap){p.inGap=p.gap;renderPlayer();}
 }

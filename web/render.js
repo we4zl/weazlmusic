@@ -1,5 +1,7 @@
+import {refreshPodLibrary} from './pod-library.js';
 import {podLibraryBookmark} from './player.js';
 import {drawPodStatus} from './pod-status.js';
+import {stationArtwork} from './radio-directory.js';
 import {state, $, esc, duration} from './state.js';
 export const head = (label, title, description) => `<div class="page-head"><span class="eyebrow">${esc(label)}</span><h1>${esc(title)}</h1><p>${esc(description)}</p></div>`;
 export function cover(item, small = false) {
@@ -17,35 +19,51 @@ function home() {
   return `<section class="hero"><div class="hero-copy"><p class="eyebrow">GOOD SIGNAL. ZERO SLUDGE.</p><h1>Stay in the flow.</h1><p>Your collection. The underground airwaves.<br>All dialed in. All yours.</p><div class="hero-actions"><button class="primary" data-action="resume">▶ &nbsp; Pick up the needle</button><button class="secondary" data-view="radio">Find a frequency ↗</button></div></div><img src="appicon.png" alt="We4zlMusic mascot" width="1024" height="1024"></section><section><div class="section-title"><h2>Fresh in the crates</h2><div class="shelf-actions"><button class="icon-button" data-shelf="-1" aria-label="Previous recent albums">←</button><button class="icon-button" data-shelf="1" aria-label="Next recent albums">→</button><button class="text-button" data-view="albums">All albums ↗</button></div></div>${albums(true)}</section><section><div class="section-title"><h2>Your favorites</h2><button class="text-button" data-view="favorites">All favorites ↗</button></div>${trackList(state.tracks)}</section>`;
 }
 function radio() {
+  const directory = ['SomaFM', 'Xiph'].includes(state.radioTab);
   const list = state.radioTab === 'Presets' ? state.stations.filter(s => s.preset) : state.radioTab === 'My stations' ? state.stations : state.directory;
   state.visibleStations = list;
-  return head('We4zlMusic / RADIO', 'The underground is still on air.', 'Eight preset slots. A whole weird web beyond them.') +
-    `<div class="tabs">${['Presets','SomaFM','Icecast','My stations'].map(tab => `<button data-tab="${tab}" class="${state.radioTab === tab ? 'active' : ''}">${tab}</button>`).join('')}</div>` +
-    (state.radioTab === 'Icecast' ? '<form id="directory-search" class="inline-form"><input name="q" placeholder="Genre or station name" aria-label="Search Icecast"><button class="secondary">Search directory</button></form>' : '') +
-    `<div class="section-title"><p class="eyebrow">${state.stations.filter(s => s.preset).length} / 8 PRESETS</p><span class="eyebrow">LIVE RADIO</span></div><div class="station-grid">${list.map((s,i) => {
+  return '<header class="recorder-hero"><h1>Radio</h1><p>Find a station and save it to your presets.</p></header>' +
+    `<div class="tabs">${['Presets','SomaFM','Xiph','My stations'].map(tab => `<button data-tab="${tab}" class="${state.radioTab === tab ? 'active' : ''}">${tab}</button>`).join('')}</div>` +
+    (directory ? `<form id="directory-search" class="inline-form"><input name="q" type="search" value="${esc(state.directoryQuery || '')}" placeholder="Station or genre" aria-label="Search ${state.radioTab}"><button class="secondary">Search directory</button></form>` : '') +
+    `<div class="section-title"><h2>${directory ? 'Discover stations' : state.radioTab}</h2><small>${state.stations.filter(s => s.preset).length} of 8 presets</small></div><div class="station-grid">${list.map((s,i) => {
       const saved = state.stations.find(item => item.url === s.url);
-      return `<article class="station" data-quick-kind="station" data-quick-index="${i}"><div class="station-top"><span>${String(i+1).padStart(2,'0')} / FREQUENCY</span><span>◎</span></div><h3>${esc(s.name)}</h3><p>${esc(new URL(s.url).hostname)}</p><div class="station-bottom"><button data-radio="${i}">▶ Tune in</button><button data-preset="${i}">${saved?.preset ? '★ Preset' : '☆ Preset'}</button>${state.radioTab === 'My stations' ? `<button data-station-delete="${i}" aria-label="Remove ${esc(s.name)}">×</button>` : ''}${quickButton(s.name)}</div></article>`;
-    }).join('') || '<p class="empty">No stations here. Add a stream or search the directory.</p>'}</div><form id="station-form" class="inline-form"><input name="name" placeholder="Station name" required maxlength="200" aria-label="Station name"><input type="url" name="url" required placeholder="Paste a stream URL…" aria-label="Stream URL"><button class="secondary">+ Add station</button></form>`;
+      return `<article class="station" data-quick-kind="station" data-quick-index="${i}"><div class="station-top">${stationArtwork(s)}<h3>${esc(s.name)}</h3></div><p>${esc(s.genre || new URL(s.url).hostname)}</p><div class="station-bottom"><button data-radio="${i}">▶ Tune in</button><button data-preset="${i}" aria-pressed="${!!saved?.preset}">${saved?.preset ? 'Saved preset' : 'Save preset'}</button>${state.radioTab === 'My stations' ? `<button data-station-delete="${i}" aria-label="Remove ${esc(s.name)}">×</button>` : ''}${quickButton(s.name)}</div></article>`;
+    }).join('') || '<p class="empty">No matching stations. Add a stream or try another search.</p>'}</div>${directory && state.directoryCursor ? '<button class="secondary" data-action="radio-more">Show more stations</button>' : ''}<form id="station-form" class="inline-form"><input name="name" placeholder="Station name" required maxlength="200" aria-label="Station name"><input type="url" name="url" required placeholder="Paste a stream URL…" aria-label="Stream URL"><button class="secondary">+ Add station</button></form>`;
 }
 function podPage() {
   return `<section class="pod-page">
-    <header class="pod-banner"><div><h1>We4zlP0D</h1><label for="pod-device">Selected player</label><select id="pod-device"></select></div></header>
-    <div class="pod-toolbar">
-      <details class="pod-manage"><summary>Manage players</summary><form id="pod-device-form"><label>Player name <input name="name" maxlength="32" required></label>
-      <button class="secondary" id="pod-rename" value="rename">Rename player</button><button class="secondary" value="add">Pair new player</button></form><button class="secondary" id="pod-verify" type="button" hidden>Verify card</button><small id="pod-verify-status" role="status"></small><p id="pod-pair-result" role="status"></p><button class="text-button" id="pod-manage-stop" data-action="pod-stop-follow" hidden>Stop following</button></details></div>
-    <section class="pod-signal" aria-labelledby="pod-dock"><h2 id="pod-dock">Checking dock…</h2><div id="pod-music-status" role="status"></div><small id="pod-refresh-note"></small></section>
-    <dl class="pod-stats" hidden><div><dt>Verified queue</dt><dd id="pod-tracks"></dd></div><div><dt>Free at last sync</dt><dd id="pod-space"></dd></div><div><dt>Recording on card</dt><dd id="pod-stations"></dd></div></dl>
+    <header class="pod-banner pod-drive"><img class="pod-drive-art" src="/weazl-stash-run.webp" alt="Weazl at the wheel with his cassette in the neon tunnel.">
+      <div class="pod-drive-copy"><small>WE4ZLP0D / ${esc(state.user)}</small><div class="pod-drive-identity">
+        <h1 id="pod-player-name">We4zlP0D</h1>
+        <details class="pod-manage"><summary>Players <span aria-hidden="true">⌄</span></summary><div class="pod-players-menu">
+          <label for="pod-device">Selected player</label><select id="pod-device"></select>
+          <form id="pod-device-form"><label>Player name <input name="name" maxlength="32" required></label>
+          <button class="secondary" id="pod-rename" value="rename">Rename player</button><button class="secondary" value="add">Pair new player</button></form>
+          <button class="secondary" id="pod-verify" type="button" hidden>Verify card</button><small id="pod-verify-status" role="status"></small>
+          <p id="pod-pair-result" role="status"></p><button class="text-button" id="pod-manage-stop" data-action="pod-stop-follow" hidden>Stop following</button>
+        </div></details>
+      </div><div class="pod-signal"><strong id="pod-dock" role="status">Checking dock…</strong><small id="pod-refresh-note"></small></div></div>
+    </header>
+    <div class="pod-sync-grid">
+      <section class="pod-sync-panel" aria-labelledby="pod-sync-title"><h2 id="pod-sync-title">Sync activity</h2><div id="pod-progress"></div></section>
+      <section class="pod-sync-panel pod-inventory"><h2>On the Mini</h2>
+        <details class="pod-dock-report"><summary>Dock report</summary><div id="pod-music-status"></div></details>
+        <details class="pod-nightly"><summary><strong>Nightly stash</strong> <span id="pod-card-edition"></span></summary>
+          <div id="pod-edition"></div><small id="pod-schedule"></small><button class="text-button" data-view="flight-recorder">Open Flight Recorder ↗</button>
+        </details>
+        <dl class="pod-stats"><div><dt>Verified queue</dt><dd id="pod-tracks"></dd></div><div><dt>Free at last report</dt><dd id="pod-space"></dd></div><div><dt>Pending changes</dt><dd id="pod-pending"></dd></div></dl>
+      </section>
+    </div>
+    <div id="pod-returned" hidden></div><div id="pod-library" aria-live="polite">Loading sent library…</div>
+    <section class="pod-crates"><div class="section-title"><h2>New in the Crates</h2><small>Automatically selected as space allows</small></div>
+      <div class="pod-crates-strip">${state.albums.map((a,i)=>`<button class="pod-album-open" data-album="${i}">${cover(a,true)}<span><strong>${esc(a.name)}</strong><small>${esc(a.artist)}</small></span></button>`).join('') || (state.podAlbumsError ? 'Could not load recent albums from the library.' : 'No recent albums available.')}</div></section>
+    <details class="pod-discovery pod-compact-fold"><summary>Deep in the Crates <small>Rarely Played · Off the Radar</small></summary><dl><div><dt>Rarely Played</dt><dd>Up to 20 tracks you seldom play on the pod.</dd></div><div><dt>Off the Radar</dt><dd>Up to 20 tracks that seldom appear in your pod mixes.</dd></div></dl></details>
     <div class="pod-listening"><section class="pod-session"><div class="section-title"><h2>Desktop queue</h2><span id="pod-count"></span></div>
-      <div id="pod-current"></div><details id="pod-receipt"><summary>Last verified queue</summary><div id="pod-confirmed"></div></details>
+      <div id="pod-current"></div><details><summary>Up next</summary><div id="pod-up-next"></div></details><details id="pod-receipt"><summary>Last verified queue</summary><div id="pod-confirmed"></div></details>
       <div class="pod-source"><small id="pod-listening-status" role="status"></small><button class="text-button" id="pod-follow" data-action="pod-follow" hidden>Follow this browser</button><button class="text-button" id="pod-stop-follow" data-action="pod-stop-follow" hidden>Stop following</button></div>
       <button class="primary" data-action="resume">Drop the Needle</button></section>
-      <section class="pod-recording"><div class="section-title"><h2>Flight Recorder</h2><button class="text-button" data-view="flight-recorder" aria-label="Open Flight Recorder">Open ↗</button></div>
-      <div id="pod-edition"></div><p id="pod-radio-ready"></p><small id="pod-schedule"></small></section></div>
-    <section class="pod-crates"><div class="section-title"><h2>New in the Crates</h2></div><p>Up to 12 recent albums sync automatically as space allows.</p>
-      <div class="pod-albums">${state.albums.map((a,i)=>`<button class="album-card" data-album="${i}">${cover(a)}<strong>${esc(a.name)}</strong><small>${esc(a.artist)}</small></button>`).join('') || (state.podAlbumsError ? 'Could not load recent albums from the library.' : 'No recent albums available.')}</div></section>
-    <section class="pod-discovery"><h2>Deep in the Crates</h2><dl><div><dt>Rarely Played</dt><dd>Up to 20 tracks you seldom play on the pod.</dd></div><div><dt>Off the Radar</dt><dd>Up to 20 tracks that seldom appear in your pod mixes.</dd></div></dl></section>
-    <section class="pod-return"><img src="we4zlp0d-dock.webp" alt="" width="96" height="96">
-      <div><h2>Back at your desk</h2><p>Resume from a bookmark saved on the player.</p><button class="secondary" data-action="we4zlp0d-return">Continue on desktop</button></div></section>
+    <section class="pod-return">
+      <div><h2>Back at your desk</h2><p>Resume from a bookmark saved on the player.</p><button class="secondary" data-action="we4zlp0d-return">Continue on desktop</button></div></section></div>
     <details class="pod-backup"><summary>Manual transfer</summary><button class="secondary" data-action="we4zlp0d-take" aria-controls="pod-plan" aria-expanded="false">Export queue file</button><section id="pod-plan" class="pod-plan" hidden></section></details>
   </section>`;
 }
@@ -62,6 +80,9 @@ export function updatePodSession() {
     $('#pod-position').textContent=duration(bookmark.seconds);
   }
   $('#pod-count').textContent=count ? `${count} ${count===1?'track':'tracks'}` : '';
+  const next = $('#pod-up-next');
+  const queue = queueRows();
+  if (next._podHTML !== queue) {next.innerHTML = queue;next._podHTML = queue;}
   document.querySelector('[data-action="we4zlp0d-take"]').disabled=!available;
 }
 export function renderMain() {
@@ -72,6 +93,9 @@ export function renderMain() {
   else if (state.query) html = head('LIBRARY SEARCH', `Results for “${state.query}”`, 'Albums and up to 100 tracks from Navidrome.') + '<h2>Albums</h2>' + (state.albums.length ? albums() : '<p class="empty">No matching albums.</p>') + '<h2>Tracks</h2>' + trackList(state.tracks);
   else switch (state.view) {
     case 'home': html = home(); break;
+    case 'songs': html = head('THE COLLECTION','Songs','Browse all songs in your library.') + trackList(state.tracks) + (state.more ? '<button class="secondary" data-action="browse-more">Load more songs</button>' : ''); break;
+    case 'artists': html = head('THE COLLECTION','Artists','Browse artists, then their albums.') + '<div class="station-grid">' + state.artists.map((a,i)=>`<button class="station" data-artist="${i}"><h3>${esc(a.name)}</h3><p>${a.albumCount || 0} albums</p></button>`).join('') + '</div>' + (state.more ? '<button class="secondary" data-action="browse-more">Load more artists</button>' : ''); break;
+    case 'artist': html = head('THE COLLECTION / ARTIST',state.artist?.name || '', 'Albums by this artist.') + albums(); break;
     case 'albums': html = head('THE COLLECTION','Dig into your crates.','Recently added to your Navidrome library.') + albums() + (state.more ? '<button class="secondary" data-action="more">Load more albums</button>' : ''); break;
     case 'album': html = head('THE COLLECTION / ALBUM',state.album?.name || '',state.album?.artist || '') + '<div class="hero-actions"><button class="primary" data-action="play-list">▶ Play album</button><button class="secondary" data-action="save-tracks">Save album</button><button class="secondary" data-download-collection="album">Download album ZIP</button></div>' + trackList(state.tracks); break;
     case 'favorites': html = head('THE COLLECTION','Only the keepers.','Your favorites, saved on Navidrome.') + trackList(state.tracks); break;
@@ -88,7 +112,7 @@ export function renderMain() {
   // Background library updates can render again while the trip form is open.
   if (!(content.querySelector('.pod-page') && state.view === 'we4zlp0d' &&
         !state.query && !state.loading && !state.error)) content.innerHTML = html;
-  if (state.view === 'we4zlp0d' && !state.query) {updatePodSession();drawPodStatus();}
+  if (state.view === 'we4zlp0d' && !state.query) {updatePodSession();drawPodStatus();refreshPodLibrary();}
   if (state.view === 'queue') drawPodStatus();
   $('#radio-preset-count').textContent = `${state.stations.filter(s => s.preset).length} presets`;
   $('#breadcrumb').textContent = state.query ? 'SEARCH' : state.view.toUpperCase();

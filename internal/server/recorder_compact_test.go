@@ -39,7 +39,8 @@ func compactFixture(t *testing.T, count int) (*apiV1, recordingJob, []byte) {
 	for i := 0; i < count; i++ {
 		id := digest("compact-source-" + itoa(int64(i)))[:40]
 		start := int64(i)*30000 + int64(i)/5 // Include the capture's millisecond rounding seams.
-		s := recordingSegment{id, id, start, 30000, 0, int64(len(data)), hash, "audio/mp4", "aac-lc"}
+		s := recordingSegment{ID: id, AssetID: id, Start: start, Duration: 30000, Bytes: int64(len(data)),
+			Hash: hash, ContentType: "audio/mp4", Codec: "aac-lc"}
 		j.Stations[0].Segments = append(j.Stations[0].Segments, s)
 		j.Stations[0].Bytes += s.Bytes
 		j.Stations[0].Duration += s.Duration

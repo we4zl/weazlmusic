@@ -16,6 +16,9 @@ through the app; no upstream URL or credential environment variables are needed.
 | --- | --- | --- |
 | DATA_DIR | /data | Encryption key, encrypted records, SQLite/WAL, media |
 | CAPTURE_BUDGET_BYTES | 21474836480 | 20 GiB installation capture budget |
+| CAPTURE_STREAMS | 12 | Maximum concurrent station captures across the installation |
+| CAPTURE_SOURCE_AUDIO | false | Preserve compatible original broadcasts for all accounts |
+| CAPTURE_SOURCE_USER | empty | Enable original capture for one account |
 | CAPTURE_ACCOUNT_BUDGET_BYTES | 10737418240 | 10 GiB per-account capture budget |
 | CAPTURE_RESERVE_BYTES | 1073741824 | 1 GiB filesystem free reserve |
 | CAPTURE_RETENTION_DAYS | 0 | Retention disabled; positive days removes old server copies |
@@ -213,10 +216,10 @@ The label is `unknown` if SOURCE_REVISION is omitted. Supply a clean checkout's 
 for releases; a label alone is not proof that an edited tree matches that commit.
 Use current Docker Compose with support for `pull_policy: build`.
 
-`make verify-compose` tests the actual resolved Compose configuration from a clean
-committed checkout. It seeds an unstartable stale image, runs `up -d` without
-`--build`, checks the revision label and exact served assets, then authenticates a
-disposable local administrator to verify remote playback capability/API. Image tag,
-loopback port, Compose project and volume are isolated; cleanup removes only those
-test resources. The same script runs in GitHub Actions on main pushes and PRs.
-No production credentials or volume are used.
+`make verify-compose` tests the resolved Compose configuration from a clean
+committed checkout. It seeds an unstartable stale image and runs `up -d`. It checks
+the image revision and served assets, signs in as the fresh volume's local
+administrator, exercises the packaged dock bridge, and verifies that the
+installation identity survives a healthy restart. The script isolates the image
+tag, loopback port, Compose project and data volume. GitHub Actions runs the
+same check on main pushes and pull requests.

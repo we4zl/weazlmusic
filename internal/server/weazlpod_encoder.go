@@ -79,6 +79,7 @@ func podEncodeArgs(input, output string) []string {
 
 type podRepresentation struct {
 	ID         string `json:"representationId"`
+	Suffix     string `json:"suffix,omitempty"`
 	SourceHash string `json:"sourceSha256"`
 	Encoder    string `json:"encoderRevision"`
 	Bytes      int64  `json:"byteLength"`
@@ -106,6 +107,10 @@ func podHash(path string) (int64, string, error) {
 	return n, hex.EncodeToString(h.Sum(nil)), err
 }
 func podValidate(ctx context.Context, path string) (podRepresentation, error) {
+	return podValidateRate(ctx, path, 128)
+}
+
+func podValidateRate(ctx context.Context, path string, kbps int) (podRepresentation, error) {
 	var rep podRepresentation
 	out, err := mediaCommandContext(ctx, "ffprobe", "-v", "error", "-count_packets", "-show_entries", "stream=codec_name,sample_rate,channels,bit_rate,nb_read_packets:format=duration", "-of", "json", path).Output()
 	var p struct {
@@ -121,7 +126,7 @@ func podValidate(ctx context.Context, path string) (podRepresentation, error) {
 		return rep, errors.New("invalid MP3")
 	}
 	s := p.Streams[0]
-	if s.Codec != "mp3" || s.Rate != "44100" || s.Channels != 2 || s.Bitrate != "128000" {
+	if s.Codec != "mp3" || s.Rate != "44100" || s.Channels != 2 || s.Bitrate != itoa(int64(kbps*1000)) {
 		return rep, errors.New("incorrect MP3 profile")
 	}
 	// Full decode is integrity evidence and measures the gapless presentation, not padded frame time.
@@ -147,7 +152,7 @@ func podValidate(ctx context.Context, path string) (podRepresentation, error) {
 	rep.DecoderSkip = trim.Packets[0].Side[0].Skip
 	packets, e := strconv.ParseInt(s.Packets, 10, 64)
 	rep.DecoderDiscard = packets*1152 - rep.DecoderSkip - rep.Samples
-	rep.Delay, rep.Padding, err = podLAMETrim(path)
+	rep.Delay, rep.Padding, err = podLAMETrimRate(path, kbps)
 	rep.DecoderDelay = rep.DecoderSkip - rep.Delay
 	if e != nil || err != nil || rep.Delay <= 0 || rep.Delay > 4095 || rep.Padding < 0 || rep.Padding > 4095 || rep.DecoderDiscard < 0 || rep.DecoderDelay < 0 || rep.Delay+rep.Padding+rep.Samples != packets*1152 {
 		return rep, errors.New("invalid MP3 trim")
@@ -189,6 +194,10 @@ func podEncodeCommand(ctx context.Context, input, output string) *exec.Cmd {
 // Read the bounded MPEG-1 stereo Info/LAME header. File tag values are encoder
 // priming/padding; FFmpeg's skip side data additionally accounts for decoder delay.
 func podLAMETrim(path string) (int64, int64, error) {
+	return podLAMETrimRate(path, 128)
+}
+
+func podLAMETrimRate(path string, kbps int) (int64, int64, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return 0, 0, err
@@ -199,7 +208,11 @@ func podLAMETrim(path string) (int64, int64, error) {
 		return 0, 0, err
 	}
 	at := 36
-	if b[0] != 0xff || b[1]&0xfe != 0xfa || b[2]>>4 != 9 {
+	index := byte(9)
+	if kbps == 160 {
+		index = 10
+	}
+	if b[0] != 0xff || b[1]&0xfe != 0xfa || b[2]>>4 != index {
 		return 0, 0, errors.New("invalid first MP3 frame")
 	}
 	if b[1]&1 == 0 {

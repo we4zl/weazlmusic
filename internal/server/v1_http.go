@@ -171,6 +171,12 @@ func (a *apiV1) dispatch(w http.ResponseWriter, r *http.Request, se *session) {
 		a.portableDevices(w, r, se)
 	case p == "portable/verify" && r.Method == "POST":
 		a.verifyRequest(w, r, se)
+	case p == "portable/library" && r.Method == "GET":
+		a.portableLibrary(w, r, se)
+	case p == "portable/library" && r.Method == "PATCH":
+		a.dropPodAlbum(w, r, se)
+	case p == "portable/returned-bookmark" && r.Method == "POST":
+		a.acknowledgeReturned(w, r, se)
 	case p == "portable/send" && r.Method == "POST":
 		a.enqueuePod(w, r, se)
 	case p == "portable/source" && r.Method == "PUT":

@@ -9,9 +9,9 @@ import (
 	"time"
 )
 
-var errSelection = errors.New("choose one to six unique owned presets")
+var errSelection = errors.New("choose one to six unique stations from this library")
 
-func (a *apiV1) saveScheduleJob(s recordingSchedule, j recordingJob) error {
+func (a *apiV1) saveScheduleJob(s recordingSchedule, j recordingJob, nightly ...string) error {
 	sb, e := a.seal(s)
 	if e != nil {
 		return e
@@ -30,6 +30,11 @@ func (a *apiV1) saveScheduleJob(s recordingSchedule, j recordingJob) error {
 		Body     []byte
 	}{{"schedule", s.ID, sb}, {"job", j.ID, jb}} {
 		if _, e = tx.Exec("INSERT INTO records VALUES(?,?,?,?) ON CONFLICT(kind,id) DO UPDATE SET body=excluded.body", v.Kind, v.ID, accountID(s.Username), v.Body); e != nil {
+			return e
+		}
+	}
+	if len(nightly) != 0 {
+		if e = a.writeNightlySelection(tx, s, nightly[0]); e != nil {
 			return e
 		}
 	}
@@ -78,6 +83,9 @@ func (a *apiV1) tick() {
 		return
 	}
 	a.serviceNightly(rows)
+	a.serviceNightlyPacks(rows)
+	a.servicePodMusic(a.now())
+	a.servicePodCatalog(a.now())
 	streams := 0
 	for id := range a.active {
 		var j recordingJob
@@ -99,25 +107,13 @@ func (a *apiV1) tick() {
 			_ = a.put("job", j.ID, accountID(j.Username), j)
 			continue
 		}
-		if nightlyID(j.ScheduleID) && j.State == "recording" && explicitOverlap(j, rows) {
-			j.State = "finalizing"
-			j.StopReason = "explicit_override"
-			j.Version++
-			if err := a.put("job", j.ID, accountID(j.Username), j); err != nil {
-				continue
-			}
-		}
 		if nightlyID(j.ScheduleID) && j.State == "scheduled" {
-			if explicitOverlap(j, rows) {
-				a.skipNightly(j, "explicit_override")
-				continue
-			}
 			if !a.nightlyFits(j) {
 				a.skipNightly(j, "storage_full")
 				continue
 			}
 		}
-		if j.State != "finalizing" && streams+j.StationCount > 6 {
+		if j.State != "finalizing" && streams+j.StationCount > a.captureStreams() {
 			continue
 		}
 		ctx, cancel := context.WithCancel(a.ctx)
@@ -207,6 +203,10 @@ func (a *apiV1) runJob(ctx context.Context, initial recordingJob) {
 		return
 	}
 	if j.State != "finalizing" {
+		if j.ActualStarted == nil && j.ScheduleID != "" {
+			selected, _, _ := a.selectedNightly(j.Username, j.Library)
+			j.Nightly = j.ScheduleID == selected
+		}
 		j.State = "recording"
 		now := a.now().UTC()
 		if j.ActualStarted == nil {

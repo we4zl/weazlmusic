@@ -27,7 +27,7 @@ func (a *apiV1) commitRecordingReplacements(tx *sql.Tx, j *recordingJob, replace
 			if _, err = tx.Exec("DELETE FROM records WHERE kind='asset' AND id=? AND owner=?", old.AssetID, garbage.Owner); err != nil {
 				return err
 			}
-			garbage.Paths = append(garbage.Paths, old.AssetID+".m4a")
+			garbage.Paths = append(garbage.Paths, old.filename())
 		}
 	}
 	if len(garbage.Paths) == 0 {

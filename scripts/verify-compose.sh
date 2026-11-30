@@ -65,7 +65,9 @@ for attempt in range(60):
     except (OSError,AssertionError):
         time.sleep(1)
 else: raise SystemExit('Compose image never became ready')
-for name in ['remote.js','player.js','app.js','index.html']:
+for name in ['remote.js', 'player.js', 'app.js', 'index.html', 'pod-library.js',
+             'pod-status.js', 'flight-editor.js', 'radio-directory.js', 'portable-desk.css',
+             'weazl-stash-run.webp']:
     with urllib.request.urlopen(base+'/'+name,timeout=5) as r: served=r.read()
     assert hashlib.sha256(served).digest()==hashlib.sha256(pathlib.Path('web',name).read_bytes()).digest(),name+' differs from checkout'
 request=urllib.request.Request(base+'/api/v1/auth/login',data=json.dumps(dict(username='weazladmin',password='admin',deviceName='compose-verification',clientId='compose-verification')).encode(),headers={'Content-Type':'application/json'})
@@ -78,3 +80,28 @@ request=urllib.request.Request(base+'/api/v1/remote/players',headers={'Authoriza
 with urllib.request.urlopen(request,timeout=5) as r: assert json.load(r)['data']==[]
 print('PASS: Compose replaced stale image; OCI revision '+revision+'; served assets match checkout; authenticated remote playback capability and API verified.')
 PY
+
+verify_bridge=$(
+  printf 'GET /identity HTTP/1.1\r\nHost: localhost\r\nX-Weazl-Pod-Key: invalid\r\nConnection: close\r\n\r\n' |
+    docker compose -p "$verify_project" -f "$verify_config" exec -T weazltunes /usr/local/bin/weazltunes dock-bridge
+)
+grep -Fxq 'WEAZL-DOCK/1' <<<"$verify_bridge"
+grep -Fq 'HTTP/1.1 403' <<<"$verify_bridge"
+
+verify_info() {
+  docker compose -p "$verify_project" -f "$verify_config" exec -T weazltunes \
+    curl -fsS --max-time 5 http://127.0.0.1:4000/api/v1/info |
+    python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["installationId"])'
+}
+verify_installation=$(verify_info)
+test -n "$verify_installation"
+docker compose -p "$verify_project" -f "$verify_config" restart weazltunes
+for ((attempt = 0; attempt < 60; attempt++)); do
+  if [[ "$(docker inspect "$verify_container" --format '{{.State.Health.Status}}')" == healthy ]]; then
+    break
+  fi
+  sleep 1
+done
+test "$attempt" -lt 60
+test "$(verify_info)" = "$verify_installation"
+echo 'PASS: The private dock rejected an invalid pairing key. Installation identity persisted across a healthy restart.'

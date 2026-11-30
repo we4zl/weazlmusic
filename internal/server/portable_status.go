@@ -12,18 +12,22 @@ import (
 
 // The USB companion submits a small receipt. The card and its media stay local.
 type packReport struct {
-	QueueKey   string          `json:"queueKey,omitempty"`
-	Message    string          `json:"message,omitempty"`
-	Phase      string          `json:"phase"`
-	Title      string          `json:"title"`
-	Done       int64           `json:"done"`
-	Total      int64           `json:"total"`
-	Position   int64           `json:"positionMs"`
-	Queue      int             `json:"queueTracks"`
-	Free       int64           `json:"freeBytes"`
-	Seen       time.Time       `json:"observedAt"`
-	Active     []string        `json:"active,omitempty"`
-	Selections []packSelection `json:"selections,omitempty"`
+	Run          string          `json:"run,omitempty"`
+	OverallDone  int64           `json:"overallDone,omitempty"`
+	OverallTotal int64           `json:"overallTotal,omitempty"`
+	LastStage    string          `json:"lastStage,omitempty"`
+	QueueKey     string          `json:"queueKey,omitempty"`
+	Message      string          `json:"message,omitempty"`
+	Phase        string          `json:"phase"`
+	Title        string          `json:"title"`
+	Done         int64           `json:"done"`
+	Total        int64           `json:"total"`
+	Position     int64           `json:"positionMs"`
+	Queue        int             `json:"queueTracks"`
+	Free         int64           `json:"freeBytes"`
+	Seen         time.Time       `json:"observedAt"`
+	Active       []string        `json:"active,omitempty"`
+	Selections   []packSelection `json:"selections,omitempty"`
 }
 
 type packSelection struct {
@@ -32,7 +36,8 @@ type packSelection struct {
 }
 
 func (m packReport) validDetails() bool {
-	if len(m.Active) > 5 || len(m.Selections) > 32 {
+	if (m.Run != "" && !uuidKey.MatchString(m.Run)) || m.OverallDone < 0 || m.OverallDone > m.OverallTotal ||
+		m.OverallTotal > 1<<50 || m.LastStage != "" || len(m.Active) > 5 || len(m.Selections) > 32 {
 		return false
 	}
 	for _, title := range m.Active {
@@ -63,6 +68,9 @@ type dockReport struct {
 	Done     int64      `json:"done"`
 	Total    int64      `json:"total"`
 	Seen     time.Time  `json:"observedAt"`
+	Starts   *time.Time `json:"startsAt,omitempty"`
+	Playable int64      `json:"playableMs,omitempty"`
+	Timeline int64      `json:"timelineMs,omitempty"`
 }
 
 func readPodFile(dir, name string, target any) error {
@@ -94,6 +102,15 @@ func (a *apiV1) portableStatus(w http.ResponseWriter, r *http.Request, se *sessi
 			verror(w, 422, "validation_failed", "Unknown pack phase.")
 			return
 		}
+		if previous := music.Latest; m.Phase == "failed" && previous != nil && m.Run != "" && m.Run == previous.Run {
+			m.LastStage = previous.Phase
+			if previous.LastStage != "" {
+				m.LastStage = previous.LastStage
+			}
+			m.Done, m.Total = previous.Done, previous.Total
+			m.OverallDone, m.OverallTotal = previous.OverallDone, previous.OverallTotal
+			m.Active = previous.Active
+		}
 		m.Seen = a.now().UTC()
 		music.Latest = &m
 		if m.Phase == "ready" {
@@ -112,10 +129,14 @@ func (a *apiV1) portableStatus(w http.ResponseWriter, r *http.Request, se *sessi
 		verror(w, 503, "storage", "Cannot list players.")
 		return
 	}
-	out := map[string]any{"music": music, "devices": devices}
+	legacyDock := a.legacyPodPaired(se)
+	out := map[string]any{"music": music, "devices": devices, "legacyDock": legacyDock}
 	// The workstation reports on the operator's one configured radio dock. Only
 	// the owner of that overnight schedule sees its connection and station data.
 	if a.podPaired(se) {
+		if pending, e := a.pendingPodSends(se); e == nil {
+			out["pendingChanges"] = len(pending)
+		}
 		listening, err := a.podListening(se)
 		if err != nil {
 			verror(w, 503, "storage_unavailable", "Could not read the dock source.")
@@ -126,7 +147,7 @@ func (a *apiV1) portableStatus(w http.ResponseWriter, r *http.Request, se *sessi
 		}
 		out["paired"] = true
 		if se.PodID != "" {
-			for field, kind := range map[string]string{"dock": "pod-radio", "lastRadio": "pod-radio-ready"} {
+			for field, kind := range map[string]string{"dock": "pod-radio", "lastRadio": "pod-radio-ready", "nativeRadio": "pod-radio-window"} {
 				var report dockReport
 				err := a.get(kind, se.PodID, owner, &report)
 				if err == nil {
@@ -147,13 +168,36 @@ func (a *apiV1) portableStatus(w http.ResponseWriter, r *http.Request, se *sessi
 			out["supportsCardVerification"] = capable || v.ID != ""
 			out["verification"] = v
 			out["musicMatch"] = v.State != "queued" && v.State != "failed" && a.receiptStatus(se, music.Latest)
+			var sync dockSyncReport
+			if a.get("pod-sync-report", se.PodID, owner, &sync) == nil {
+				out["sync"] = sync
+			}
+			var returned returnedBookmark
+			if a.get("pod-returned", se.PodID, owner, &returned) == nil && !returned.Read {
+				out["returnedBookmark"] = returned
+			}
+			if id, _, err := a.selectedNightly(se.User, library); err == nil && id != "" {
+				var schedule recordingSchedule
+				if a.get("schedule", id, owner, &schedule) == nil && schedule.State == "active" {
+					out["schedule"] = map[string]any{"startsAt": schedule.NextStarts, "endsAt": schedule.NextEnds, "zone": schedule.Zone, "stations": len(schedule.Snapshots)}
+				}
+			}
+			if out["nativeRadio"] != nil {
+				var native preparedNightly
+				if a.get(nightlyNativeKind, nightlyKey(se.User, library), owner, &native) == nil && native.Revision != "" {
+					out["edition"] = nightlyEditionSummary(native)
+				}
+			}
+			if ready, err := a.readNightlyPack(se); out["edition"] == nil && err == nil && ready.Revision != "" {
+				out["edition"] = nightlyEditionSummary(ready)
+			}
 		}
-		if !a.legacyPodPaired(se) {
+		if !legacyDock {
 			dataOut(w, 200, out)
 			return
 		}
 		var schedule recordingSchedule
-		if err := a.get("schedule", a.nightly.ID, owner, &schedule); err == nil && schedule.State == "active" {
+		if err := a.get("schedule", a.nightly.ID, owner, &schedule); out["schedule"] == nil && err == nil && schedule.State == "active" && se.PodID == "" {
 			out["schedule"] = map[string]any{"startsAt": schedule.NextStarts, "endsAt": schedule.NextEnds, "zone": schedule.Zone, "stations": len(schedule.Snapshots)}
 		}
 		dir := filepath.Join(a.s.cfg.DataDir, "recordings")
@@ -167,8 +211,12 @@ func (a *apiV1) portableStatus(w http.ResponseWriter, r *http.Request, se *sessi
 				Name string `json:"name"`
 			} `json:"tracks"`
 		}
-		if err := readPodFile(dir, "overnight-pod.json", &edition); err == nil && edition.Account == owner && edition.Library == library {
-			out["edition"] = map[string]any{"hash": cardHash(digest(edition.SessionID + ":" + edition.Revision)), "name": edition.Name, "startsAt": edition.Starts, "stations": len(edition.Tracks)}
+		if err := readPodFile(dir, "overnight-pod.json", &edition); out["edition"] == nil && err == nil && edition.Account == owner && edition.Library == library {
+			names := make([]string, 0, len(edition.Tracks))
+			for _, track := range edition.Tracks {
+				names = append(names, track.Name)
+			}
+			out["edition"] = map[string]any{"stationNames": names, "hash": cardHash(digest(edition.SessionID + ":" + edition.Revision)), "name": edition.Name, "startsAt": edition.Starts, "stations": len(edition.Tracks)}
 		} else if err != nil && !errors.Is(err, os.ErrNotExist) {
 			verror(w, 503, "storage_unavailable", "Could not read the published radio edition.")
 			return

@@ -38,11 +38,15 @@ func (a *apiV1) captureStation(parent context.Context, j recordingJob, index int
 		}
 	}
 	backoff := time.Second
+	tryOriginal := a.s.cfg.recordsOriginalAudio(j.Username)
 	for parent.Err() == nil && j.Ends.After(a.now()) {
 		ctx, cancel := context.WithDeadline(parent, j.Ends)
-		e := a.captureAttempt(ctx, j, index, root)
+		e := a.captureAttempt(ctx, j, index, root, tryOriginal)
 		cancel()
-		if e != nil {
+		if errors.Is(e, errRecordingAudioFormat) {
+			tryOriginal = false
+			a.stationError(j.ID, index, "Retrying in the compatible capture format.")
+		} else if e != nil {
 			a.stationError(j.ID, index, "Stream interrupted; retrying within the original window.")
 		}
 		if parent.Err() != nil || !j.Ends.After(a.now()) {
@@ -89,7 +93,7 @@ func (g *guardedAudio) Read(p []byte) (int, error) {
 	}
 	return n, e
 }
-func (a *apiV1) captureAttempt(ctx context.Context, j recordingJob, index int, root string) error {
+func (a *apiV1) captureAttempt(ctx context.Context, j recordingJob, index int, root string, tryOriginal bool) error {
 	res, e := a.s.resolveRadio(ctx, j.Stations[index].Station.URL)
 	if e != nil {
 		return e
@@ -97,7 +101,7 @@ func (a *apiV1) captureAttempt(ctx context.Context, j recordingJob, index int, r
 	defer res.Body.Close()
 	// Network access is confined to the validated Go relay. FFmpeg sees a pipe, never a URL or credential.
 	// Bound upstream input independently of the lower output bitrate (up to 640 kbps).
-	g := &guardedAudio{Reader: res.Body, ctx: ctx, max: int64(j.Ends.Sub(a.now()).Seconds()) * 80000, check: func() bool {
+	g := &guardedAudio{Reader: res.Body, ctx: ctx, max: int64(j.Ends.Sub(a.now()).Seconds()) * recorderSourceBytesPerSecond, check: func() bool {
 		a.mu.Lock()
 		defer a.mu.Unlock()
 		v, e := a.storage()
@@ -132,7 +136,22 @@ func (a *apiV1) captureAttempt(ctx context.Context, j recordingJob, index int, r
 	if seconds <= 0 {
 		seconds = 30
 	}
-	pipeline, e := startRecorderEncoder(attempt, seconds)
+	var pipeline *recorderEncoder
+	format := ""
+	if tryOriginal {
+		format = sourceAudioFormat(res.Header.Get("Content-Type"))
+	}
+	if format != "" {
+		if e = writeDurable(filepath.Join(attempt, "source-format"), []byte(format)); e != nil {
+			return e
+		}
+		if e = syncDir(attempt); e != nil {
+			return e
+		}
+		pipeline, e = startRecorderSourceCopy(attempt, seconds, format)
+	} else {
+		pipeline, e = startRecorderEncoder(attempt, seconds)
+	}
 	if e != nil {
 		return e
 	}
@@ -159,6 +178,7 @@ func (a *apiV1) captureAttempt(ctx context.Context, j recordingJob, index int, r
 	defer timer.Stop()
 	anchored := false
 	var processErr error
+	var sourceErr error
 	for {
 		select {
 		case <-timer.C:
@@ -170,7 +190,11 @@ func (a *apiV1) captureAttempt(ctx context.Context, j recordingJob, index int, r
 				}
 			}
 			if anchored {
-				a.recoverAttempt(j, index, attempt)
+				if sourceErr = a.recoverAttempt(j, index, attempt); sourceErr != nil {
+					timer.Stop()
+					res.Body.Close()
+					pipeline.kill()
+				}
 			}
 		case processErr = <-processDone:
 			res.Body.Close()
@@ -179,7 +203,12 @@ func (a *apiV1) captureAttempt(ctx context.Context, j recordingJob, index int, r
 				b, _ := json.Marshal(max(int64(0), time.Unix(0, g.first.Load()).Sub(j.Starts).Milliseconds()))
 				_ = writeDurable(filepath.Join(attempt, "anchor.json"), b)
 			}
-			a.recoverAttempt(j, index, attempt)
+			if sourceErr != nil {
+				return sourceErr
+			}
+			if e := a.recoverAttempt(j, index, attempt); e != nil {
+				return e
+			}
 			if processErr != nil {
 				return errors.New("media packaging failed")
 			}

@@ -16,7 +16,7 @@ FROM alpine:3.23@sha256:85fe1e81d6758c208f3e1eed4338a1997e19d4be002d4dd32d3100c9
 RUN apk add --no-cache ca-certificates ffmpeg=8.0.1-r1 fdkaac=1.0.6-r0 && addgroup -g 10001 weazl && adduser -D -u 10001 -G weazl weazl && mkdir /data && chown weazl:weazl /data
 RUN apk add --no-cache curl
 ARG SOURCE_REVISION=unknown
-LABEL org.opencontainers.image.source="https://github.com/bprendie/weazlmusic"       org.opencontainers.image.revision="$SOURCE_REVISION"
+LABEL org.opencontainers.image.source="https://github.com/we4zl/weazlmusic"       org.opencontainers.image.revision="$SOURCE_REVISION"
 COPY --from=build /out/weazltunes /usr/local/bin/weazltunes
 USER weazl
 ENV LISTEN_ADDR=0.0.0.0:4000 DATA_DIR=/data

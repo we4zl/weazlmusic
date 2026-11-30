@@ -15,17 +15,23 @@ import (
 )
 
 type podStore struct {
-	mu       sync.Mutex
-	encoder  string
-	root     string
-	reps     map[string]podRepresentation
-	jobs     map[string]*podPreparation
-	inflight map[string]string
-	encoding map[string]chan struct{}
-	readers  map[string]int
-	reserved atomic.Int64
-	running  int
-	live     map[string]int
+	catalogBusy   bool
+	catalogAfter  time.Time
+	catalogDue    map[string]time.Time
+	syncPreparing bool
+	syncAfter     time.Time
+	syncRetry     map[string]time.Time
+	mu            sync.Mutex
+	encoder       string
+	root          string
+	reps          map[string]podRepresentation
+	jobs          map[string]*podPreparation
+	inflight      map[string]string
+	encoding      map[string]chan struct{}
+	readers       map[string]int
+	reserved      atomic.Int64
+	running       int
+	live          map[string]int
 }
 type podPreparation struct {
 	ID             string    `json:"preparationId"`
@@ -34,6 +40,8 @@ type podPreparation struct {
 	User           string    `json:"-"`
 	Library        string    `json:"-"`
 	Kind           string    `json:"kind"`
+	Bitrate        int       `json:"-"`
+	PackedProfile  string    `json:"-"`
 	Resource       string    `json:"resourceId"`
 	Representation string    `json:"representationId,omitempty"`
 	Created        time.Time `json:"createdAt"`
@@ -42,7 +50,7 @@ type podPreparation struct {
 }
 
 func (a *apiV1) initPod() error {
-	p := &podStore{root: filepath.Join(a.s.cfg.DataDir, "derivatives"), encoder: podEncoderVersion(), reps: map[string]podRepresentation{}, jobs: map[string]*podPreparation{}, inflight: map[string]string{}, encoding: map[string]chan struct{}{}, readers: map[string]int{}, live: map[string]int{}}
+	p := &podStore{catalogDue: map[string]time.Time{}, syncRetry: map[string]time.Time{}, root: filepath.Join(a.s.cfg.DataDir, "derivatives"), encoder: podEncoderVersion(), reps: map[string]podRepresentation{}, jobs: map[string]*podPreparation{}, inflight: map[string]string{}, encoding: map[string]chan struct{}{}, readers: map[string]int{}, live: map[string]int{}}
 	a.pod = p
 	if err := os.MkdirAll(p.root, 0700); err != nil {
 		return err
@@ -70,7 +78,8 @@ func (a *apiV1) initPod() error {
 	}
 	for _, entry := range entries {
 		name := entry.Name()
-		if _, ok := p.reps[strings.TrimSuffix(name, ".mp3")]; !ok || filepath.Ext(name) != ".mp3" {
+		id := strings.TrimSuffix(name, filepath.Ext(name))
+		if _, ok := p.reps[id]; !ok || filepath.Base(p.path(id)) != name {
 			if err = os.RemoveAll(filepath.Join(p.root, name)); err != nil {
 				return err
 			}
@@ -79,7 +88,15 @@ func (a *apiV1) initPod() error {
 	// Jobs are bounded ephemeral snapshots. A restart expires their URLs; durable leases survive.
 	return nil
 }
-func (p *podStore) path(id string) string { return filepath.Join(p.root, id+".mp3") }
+func (p *podStore) path(id string) string {
+	if strings.HasPrefix(id, "cover-") {
+		return filepath.Join(p.root, id+".rgb")
+	}
+	if strings.HasPrefix(id, "packed-") {
+		return filepath.Join(p.root, id+".pack")
+	}
+	return filepath.Join(p.root, id+".mp3")
+}
 func (a *apiV1) podBudget() int64 {
 	if a.s.cfg.TranscodeBudgetBytes > 0 {
 		return a.s.cfg.TranscodeBudgetBytes
@@ -101,7 +118,9 @@ func (a *apiV1) mediaCPUPlan() mediaCPUPlan {
 }
 
 // Called with the API admission lock and pod lock held. Recorder reservations win.
-func (a *apiV1) podReserve() bool {
+func (a *apiV1) podReserve() bool { return a.podReserveBytes(podReservation) }
+
+func (a *apiV1) podReserveBytes(bytes int64) bool {
 	p := a.pod
 	var used int64
 	for _, rep := range p.reps {
@@ -120,7 +139,7 @@ func (a *apiV1) podReserve() bool {
 	}
 	sort.Slice(candidates, func(i, j int) bool { return candidates[i].Used.Before(candidates[j].Used) })
 	for _, rep := range candidates {
-		if used+p.reserved.Load()+podReservation <= a.podBudget() && a.podFree(st) >= podReservation {
+		if used+p.reserved.Load()+bytes <= a.podBudget() && a.podFree(st) >= bytes {
 			break
 		}
 		if os.Remove(p.path(rep.ID)) != nil {
@@ -134,10 +153,10 @@ func (a *apiV1) podReserve() bool {
 			return false
 		}
 	}
-	if used+p.reserved.Load()+podReservation > a.podBudget() || a.podFree(st) < podReservation {
+	if used+p.reserved.Load()+bytes > a.podBudget() || a.podFree(st) < bytes {
 		return false
 	}
-	p.reserved.Add(podReservation)
+	p.reserved.Add(bytes)
 	return true
 }
 func (a *apiV1) podPinLocked(id string, until time.Time) (podRepresentation, bool) {
@@ -161,8 +180,16 @@ func maxTime(a, b time.Time) time.Time {
 	return a
 }
 func (a *apiV1) podPublish(ctx context.Context, se *session, source, sourceHash string) (podRepresentation, error) {
+	return a.podPublishRate(ctx, se, source, sourceHash, 128)
+}
+
+func (a *apiV1) podPublishRate(ctx context.Context, se *session, source, sourceHash string, kbps int) (podRepresentation, error) {
 	p := a.pod
-	id := "mp3-" + digest(a.libraryID(se)+":"+sourceHash+":"+p.encoder)
+	encoder := p.encoder
+	if kbps == 160 {
+		encoder = digest(encoder + ":mp3-160-wrover-v1")
+	}
+	id := "mp3-" + digest(a.libraryID(se)+":"+sourceHash+":"+encoder)
 	p.mu.Lock()
 	if rep, ok := a.podPinLocked(id, a.now().Add(time.Hour)); ok {
 		p.mu.Unlock()
@@ -193,11 +220,20 @@ func (a *apiV1) podPublish(ctx context.Context, se *session, source, sourceHash 
 	}
 	output := source + ".mp3"
 	defer os.Remove(output)
-	cmd := podEncodeCommand(ctx, source, output)
+	args := podEncodeArgs(source, output)
+	if kbps == 160 {
+		for i, value := range args {
+			if value == "-b:a" {
+				args[i+1] = "160k"
+				break
+			}
+		}
+	}
+	cmd := mediaCommandContext(ctx, "ffmpeg", args...)
 	if err = cmd.Run(); err != nil {
 		return podRepresentation{}, errors.New("encoding failed")
 	}
-	rep, err := podValidate(ctx, output)
+	rep, err := podValidateRate(ctx, output, kbps)
 	if err != nil {
 		return rep, err
 	}
@@ -206,7 +242,7 @@ func (a *apiV1) podPublish(ctx context.Context, se *session, source, sourceHash 
 	}
 	rep.ID = id
 	rep.SourceHash = sourceHash
-	rep.Encoder = p.encoder
+	rep.Encoder = encoder
 	rep.Used = a.now()
 	rep.Pin = a.now().Add(time.Hour)
 	f, err := os.OpenFile(output, os.O_RDWR, 0600)
