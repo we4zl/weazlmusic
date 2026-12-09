@@ -1,5 +1,5 @@
 import {refreshPodLibrary} from './pod-library.js';
-import {podLibraryBookmark} from './player.js';
+import {onAirStationURL, podLibraryBookmark} from './player.js';
 import {drawPodStatus} from './pod-status.js';
 import {stationArtwork} from './radio-directory.js';
 import {state, $, esc, duration} from './state.js';
@@ -15,8 +15,12 @@ export function trackList(items, editable = false) {
 function albums(shelf = false) {
   return `<div class="album-grid ${shelf ? 'album-shelf' : ''}" ${shelf ? 'id="fresh-shelf" tabindex="0" aria-label="Recently added albums"' : ''}>${state.albums.map((a,i) => `<div class="album-tile" data-quick-kind="album" data-quick-index="${i}"><button class="album-card" data-album="${i}" aria-label="Open ${esc(a.name)}">${cover(a)}<strong>${esc(a.name)}</strong><small>${esc(a.artist)} · ${esc(a.year || '')}</small></button>${quickButton(a.name)}</div>`).join('')}</div>`;
 }
+function needleButton(withPlayIcon = false) {
+  const icon = withPlayIcon ? '<span aria-hidden="true">▶</span> &nbsp;' : '';
+  return `<span class="needle-action"><button class="primary" data-action="resume" aria-describedby="needle-hint">${icon}Drop the Needle</button><small id="needle-hint">Random mix</small></span>`;
+}
 function home() {
-  return `<section class="hero"><div class="hero-copy"><p class="eyebrow">GOOD SIGNAL. ZERO SLUDGE.</p><h1>Stay in the flow.</h1><p>Your collection. The underground airwaves.<br>All dialed in. All yours.</p><div class="hero-actions"><button class="primary" data-action="resume">▶ &nbsp; Pick up the needle</button><button class="secondary" data-view="radio">Find a frequency ↗</button></div></div><img src="appicon.png" alt="We4zlMusic mascot" width="1024" height="1024"></section><section><div class="section-title"><h2>Fresh in the crates</h2><div class="shelf-actions"><button class="icon-button" data-shelf="-1" aria-label="Previous recent albums">←</button><button class="icon-button" data-shelf="1" aria-label="Next recent albums">→</button><button class="text-button" data-view="albums">All albums ↗</button></div></div>${albums(true)}</section><section><div class="section-title"><h2>Your favorites</h2><button class="text-button" data-view="favorites">All favorites ↗</button></div>${trackList(state.tracks)}</section>`;
+  return `<section class="hero"><div class="hero-copy"><p class="eyebrow">GOOD SIGNAL. ZERO SLUDGE.</p><h1>Stay in the flow.</h1><p>Your collection. The underground airwaves.<br>All dialed in. All yours.</p><div class="hero-actions">${needleButton(true)}<button class="secondary" data-view="radio">Find a frequency ↗</button></div></div><img src="appicon.png" alt="We4zlMusic mascot" width="1024" height="1024"></section><section><div class="section-title"><h2>Fresh in the crates</h2><div class="shelf-actions"><button class="icon-button" data-shelf="-1" aria-label="Previous recent albums">←</button><button class="icon-button" data-shelf="1" aria-label="Next recent albums">→</button><button class="text-button" data-view="albums">All albums ↗</button></div></div>${albums(true)}</section><section><div class="section-title"><h2>Your favorites</h2><button class="text-button" data-view="favorites">All favorites ↗</button></div>${trackList(state.tracks)}</section>`;
 }
 function radio() {
   const directory = ['SomaFM', 'Xiph'].includes(state.radioTab);
@@ -27,8 +31,16 @@ function radio() {
     (directory ? `<form id="directory-search" class="inline-form"><input name="q" type="search" value="${esc(state.directoryQuery || '')}" placeholder="Station or genre" aria-label="Search ${state.radioTab}"><button class="secondary">Search directory</button></form>` : '') +
     `<div class="section-title"><h2>${directory ? 'Discover stations' : state.radioTab}</h2><small>${state.stations.filter(s => s.preset).length} of 8 presets</small></div><div class="station-grid">${list.map((s,i) => {
       const saved = state.stations.find(item => item.url === s.url);
-      return `<article class="station" data-quick-kind="station" data-quick-index="${i}"><div class="station-top">${stationArtwork(s)}<h3>${esc(s.name)}</h3></div><p>${esc(s.genre || new URL(s.url).hostname)}</p><div class="station-bottom"><button data-radio="${i}">▶ Tune in</button><button data-preset="${i}" aria-pressed="${!!saved?.preset}">${saved?.preset ? 'Saved preset' : 'Save preset'}</button>${state.radioTab === 'My stations' ? `<button data-station-delete="${i}" aria-label="Remove ${esc(s.name)}">×</button>` : ''}${quickButton(s.name)}</div></article>`;
+      return `<article class="station" data-quick-kind="station" data-quick-index="${i}"><div class="station-top">${stationArtwork(s)}<h3>${esc(s.name)}</h3><span class="station-on-air" hidden>ON AIR</span></div><p>${esc(s.genre || new URL(s.url).hostname)}</p><div class="station-bottom"><button data-radio="${i}">▶ Tune in</button><button data-preset="${i}" aria-pressed="${!!saved?.preset}">${saved?.preset ? 'Saved preset' : 'Save preset'}</button>${state.radioTab === 'My stations' ? `<button data-station-delete="${i}" aria-label="Remove ${esc(s.name)}">×</button>` : ''}${quickButton(s.name)}</div></article>`;
     }).join('') || '<p class="empty">No matching stations. Add a stream or try another search.</p>'}</div>${directory && state.directoryCursor ? '<button class="secondary" data-action="radio-more">Show more stations</button>' : ''}<form id="station-form" class="inline-form"><input name="name" placeholder="Station name" required maxlength="200" aria-label="Station name"><input type="url" name="url" required placeholder="Paste a stream URL…" aria-label="Stream URL"><button class="secondary">+ Add station</button></form>`;
+}
+export function updateRadioOnAir() {
+  if (state.view !== 'radio') return;
+  const url = onAirStationURL();
+  const active = url ? state.visibleStations?.findIndex(station => station.url === url) : -1;
+  document.querySelectorAll('.station-on-air').forEach((badge, index) => {
+    badge.hidden = index !== active;
+  });
 }
 function podPage() {
   return `<section class="pod-page">
@@ -61,7 +73,7 @@ function podPage() {
     <div class="pod-listening"><section class="pod-session"><div class="section-title"><h2>Desktop queue</h2><span id="pod-count"></span></div>
       <div id="pod-current"></div><details><summary>Up next</summary><div id="pod-up-next"></div></details><details id="pod-receipt"><summary>Last verified queue</summary><div id="pod-confirmed"></div></details>
       <div class="pod-source"><small id="pod-listening-status" role="status"></small><button class="text-button" id="pod-follow" data-action="pod-follow" hidden>Follow this browser</button><button class="text-button" id="pod-stop-follow" data-action="pod-stop-follow" hidden>Stop following</button></div>
-      <button class="primary" data-action="resume">Drop the Needle</button></section>
+      ${needleButton()}</section>
     <section class="pod-return">
       <div><h2>Back at your desk</h2><p>Resume from a bookmark saved on the player.</p><button class="secondary" data-action="we4zlp0d-return">Continue on desktop</button></div></section></div>
     <details class="pod-backup"><summary>Manual transfer</summary><button class="secondary" data-action="we4zlp0d-take" aria-controls="pod-plan" aria-expanded="false">Export queue file</button><section id="pod-plan" class="pod-plan" hidden></section></details>
@@ -114,6 +126,7 @@ export function renderMain() {
         !state.query && !state.loading && !state.error)) content.innerHTML = html;
   if (state.view === 'we4zlp0d' && !state.query) {updatePodSession();drawPodStatus();refreshPodLibrary();}
   if (state.view === 'queue') drawPodStatus();
+  updateRadioOnAir();
   $('#radio-preset-count').textContent = `${state.stations.filter(s => s.preset).length} presets`;
   $('#breadcrumb').textContent = state.query ? 'SEARCH' : state.view.toUpperCase();
   document.querySelectorAll('nav [data-view]').forEach(b => {b.classList.toggle('active',b.dataset.view === state.view);b.setAttribute('aria-current', b.dataset.view === state.view ? 'page' : 'false');});
@@ -130,6 +143,7 @@ export function renderQueue() {
 }
 export function renderPlayer() {
   updatePodSession();
+  updateRadioOnAir();
   const flight = state.flightPlayback;
   const station = flight?.manifest.tracks.find(t => t.stationId === flight.station);
   const t = flight ? {title:station.name,artist:"Flight Recorder",album:flight.manifest.name,duration:flight.manifest.durationMs/1000} : state.current;

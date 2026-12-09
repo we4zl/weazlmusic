@@ -58,6 +58,9 @@ main{padding:30px 32px 38px;min-width:0}
 .primary:hover{background:#f4f4a8}
 .secondary{border-color:#55515f;padding:10px 17px;font-size:11px}
 .hero-actions{display:flex;gap:9px;margin-top:20px}
+.hero .hero-actions { align-items: flex-start; }
+.needle-action { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 5px; }
+.needle-action small { color: var(--muted); font-size: 10px; }
 .section-title{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:16px}
 h2{font-size:17px;letter-spacing:-.4px;margin:0}
 .text-button{font:10px monospace;color:var(--muted);border:0;padding:5px 0}
@@ -128,6 +131,17 @@ input[type=range]{accent-color:var(--yellow);height:3px;cursor:pointer}
 .station{padding:18px;border:1px solid var(--line);background:var(--panel);text-align:left}
 .station .station-top{display:flex;justify-content:space-between;color:var(--purple);font:10px monospace}
 .station h3{font-size:17px;margin:22px 0 7px}
+.station-on-air {
+  flex: none;
+  margin-inline-start: auto;
+  padding: 3px 5px;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  color: var(--mint);
+  font-size: 9px;
+  letter-spacing: .05em;
+  white-space: nowrap;
+}
 .station p{color:var(--muted);font-size:11px;margin:0 0 20px}
 .station-bottom{display:flex;align-items:center;justify-content:space-between}
 .station button{font-size:11px;padding:7px 10px}

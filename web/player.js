@@ -1,7 +1,7 @@
 import {remoteControl, remoteLoad} from './remote.js';
 import {state, $, toast, duration} from './state.js';
 import {saveState} from './api.js';
-import {renderPlayer, renderQueue, updatePodSession} from './render.js';
+import {renderPlayer, renderQueue, updatePodSession, updateRadioOnAir} from './render.js';
 import {closeRadioMetadata, watchRadioMetadata} from './radio-metadata.js';
 import {stopFlightPlayback,toggleFlight,seekFlight} from './flight-playback.js';
 import {queueEntry} from './device.js';
@@ -19,6 +19,26 @@ export function podLibraryBookmark() {
   return {item, seconds:Math.max(0, Number(seconds) || 0)};
 }
 let previousTracks = [], playVersion = 0;
+let liveRadioPlaying = false;
+
+export function onAirStationURL() {
+  if (state.flightPlayback) return null;
+  if (state.remote) {
+    const {playback, transport} = state.remote.state;
+    if (state.remote.online && transport === 'playing' && playback?.kind === 'radioLive') {
+      return state.stations.find(station => station.id === playback.stationId)?.url;
+    }
+    return null;
+  }
+  return liveRadioPlaying && state.playing ? state.current?.url : null;
+}
+
+function setLiveRadioPlaying(playing) {
+  if (liveRadioPlaying === playing) return;
+  liveRadioPlaying = playing;
+  updateRadioOnAir();
+}
+
 function rememberPosition() {
   if (!state.flightPlayback && state.current && !state.current.url && audio.getAttribute('src') && audio.readyState >= 1 && Number.isFinite(audio.currentTime)) state.current.position = audio.currentTime;
 }
@@ -28,6 +48,7 @@ export function stop() {
   rememberPosition();
   stopFlightPlayback();
   closeRadioMetadata();
+  setLiveRadioPlaying(false);
   playVersion++; audio.pause(); audio.removeAttribute('src'); audio.load(); state.playing = false;
 }
 export function resetPlayer() { state.remote=null;state.localOutputSaved=null;stop(); previousTracks = []; state.current = null; state.resume = null; renderPlayer(); }
@@ -44,6 +65,7 @@ export async function play(t, remember = true, explicit = true) {
   const version = ++playVersion;
   if (remember && state.current && !state.current.url) previousTracks.push(state.current);
   if (t.url && state.current && !state.current.url) state.resume = {...state.current};
+  setLiveRadioPlaying(false);
   audio.pause(); audio.removeAttribute('src'); audio.load();
   state.current = t._entryId ? t : queueEntry(t); state.playing = false;
   const position = Number(t.position) || 0;
@@ -76,6 +98,12 @@ export function playList(items) {
 }
 export function enqueue(t) { state.queue.push(queueEntry(t)); renderQueue(); renderPlayer(); saveState(); toast('Added to your queue.'); }
 audio.addEventListener('play',() => {if(state.remote)return;state.playing = true; renderPlayer();});
+audio.addEventListener('playing', () => {
+  setLiveRadioPlaying(!!state.current?.url && !audio.paused && !audio.error && audio.readyState >= 3);
+});
+for (const event of ['waiting', 'pause', 'ended', 'error']) {
+  audio.addEventListener(event, () => setLiveRadioPlaying(false));
+}
 audio.addEventListener('pause',() => {if(state.remote)return;state.playing = false;renderPlayer();});
 audio.addEventListener('ended',() => {if(state.remote||state.flightPlayback)return;closeRadioMetadata();state.playing = false; next(false); renderPlayer();});
 audio.addEventListener('error',() => {if (!state.remote && audio.getAttribute('src')) {closeRadioMetadata();state.playing = false;renderPlayer();toast('Audio unavailable. The source may be offline or use an unsupported format.');}});
