@@ -1,9 +1,21 @@
 import {practicePins,queueCover} from './pins.js';
 const $ = id => document.getElementById(id);
-const leave = () => parent === window ? location.assign('/') : parent.postMessage('weazl-practice-close',location.origin);
+const session = window.frameElement?.practiceSession;
+function leave() {
+  if (session?.back) session.back();
+  else if (parent !== window) parent.postMessage('weazl-practice-close',location.origin);
+  else location.replace('/');
+}
 $('leave').onclick=leave;
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();leave();}});
-const openSong = (key,id) => location.replace('./desk.html?'+new URLSearchParams({[key]:id,picker:'1'}));
+function openSong(key,id) {
+  if (session?.openSong) session.openSong(key,id);
+  else {
+    const url='./desk.html?'+new URLSearchParams({[key]:id,picker:'1'});
+    if (parent === window) location.assign(url);
+    else location.replace(url);
+  }
+}
 $('video-form').onsubmit=e=>{
   e.preventDefault();
   const u = new URL($('video').value);
@@ -27,6 +39,7 @@ function cancelSearch() {
   request?.abort();
 }
 $('search').oninput=()=>{
+  if (session?.picker) session.picker.search=$('search').value;
   cancelSearch();
   $('songs').replaceChildren(); $('search-status').textContent='';
   if ($('search').value.trim()) searchTimer=setTimeout(search,180);
@@ -55,6 +68,12 @@ async function search() {
     }
   }catch(err){if(!current.signal.aborted)$('search-status').textContent=err.message;}
 };
+if (session?.picker) {
+  $('search').value=session.picker.search || '';
+  $('video').value=session.picker.video || '';
+  $('video').oninput=()=>{session.picker.video=$('video').value;};
+  if ($('search').value.trim()) search();
+}
 window.addEventListener('pagehide',cancelSearch);
 
 function renderPins(items) {

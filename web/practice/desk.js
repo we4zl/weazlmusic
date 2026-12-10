@@ -138,9 +138,10 @@ $('reference').onclick=async () => {
   $('reference').classList.add('sounding'); osc.start(); osc.stop(t+2);
 };
 function backToLibrary() {
-  if (query.has('picker')) { location.replace('./picker.html'); return; }
-  if (parent !== window) parent.postMessage('weazl-practice-close', location.origin);
-  else location.assign('/');
+  if (session?.back) session.back();
+  else if (query.has('picker')) location.replace('./picker.html');
+  else if (parent !== window) parent.postMessage('weazl-practice-close',location.origin);
+  else location.replace('/');
 }
 if (query.has('picker')) $('change-song').lastChild.textContent = ' Change song';
 document.querySelectorAll('[data-library]').forEach(el=>el.onclick=backToLibrary);
