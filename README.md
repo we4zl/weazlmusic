@@ -68,6 +68,20 @@ Your reverse proxy handles domain routing and TLS. We4zlMusic serves plain HTTP.
 
 **Deck Hotkeys:** `/` (search), `1` (home), `2` (albums), `3` (favorites), `4` (playlists), `5` (radio), `6` (queue), `M` (build Mood), `Space` (play/pause), `N`/`P` (next/previous), `?` (help).
 
+## Learn song
+
+Choose **Learn song** in the sidebar to search your library as you type or paste a YouTube link. **Pin to practice queue** saves a library song or YouTube video to your account. Reopen pins from **Practice queue** in the picker. Unpin from the queue or the open song. You can also right-click a library track or open its **⋯** menu and choose **Learn song**. Practice opens over your listening desk with the album art and a waveform drawn from the recording. **Back to library** or **Esc** returns you to the same view.
+
+* Click the waveform to seek. Drag across a phrase, then click **Loop phrase**. Drag either edge or edit the A and B times to refine the loop.
+* Under **Zoom**, use **− / +**, scroll the mouse wheel over the waveform, or pinch on a trackpad. Wheel and pinch zoom around the pointer. During playback the zoomed waveform follows the playhead, including when a phrase loops. Drag the yellow playhead to hear short passages at the pointer, even while paused. Hold it near an edge to scroll farther. Release to resume if you were playing.
+* **Space** plays or pauses. While playing, **←** moves back 2.5 seconds and **→** moves forward 5 seconds. While paused, either arrow moves half a second.
+* Practice at **1×, 0.8×, 0.5×, or 0.25×** with pitch correction. **Capo** shifts by whole semitones. **Fine tune** adjusts individual cents by ear against the **A440** reference. **Reset** returns fine tuning to zero while the loop keeps playing.
+* **Vox reduction** lowers centered vocal frequencies in a stereo mix. Centered instruments can also get quieter.
+
+For a YouTube link, the server opens the selected public video, fetches its thumbnail and audio, and sends the recording to the same practice controls. Mix and playlist parameters are ignored. Imports support individual videos up to 20 minutes and 96 MiB, with two simultaneous imports per server. Unavailable or restricted videos can fail. Compose includes yt-dlp; source installations need it on the server’s PATH. The import stays in memory for the request and does not add a track to Navidrome.
+
+Library practice uses the signed-in account’s library stream. Use HTTPS or localhost for the audio worklet. The browser loads the selected recording into memory and applies the controls during playback. The audio engine is bundled with the server. [Signalsmith Stretch license](web/practice/vendor/LICENSE-signalsmith.txt).
+
 ## DJ-Weazl & Mood Generation
 
 Drop the needle: **Pick up the needle** immediately fires a random library track and overwrites the queue with 30 random cuts (or as many as a smaller library supplies).
@@ -102,7 +116,7 @@ The Now Playing footer lights up for recorded playback, with play/pause and seek
 ## System Boundaries & Limits
 
 * Weazlpod hardware clients can negotiate cached MP3 CBR128k/44100/stereo for finite playback/downloads, recorded segments and a bounded live-radio relay. See the [firmware contract](docs/WEAZLPOD_FIRMWARE.md). Browser/iOS defaults remain compatible.
-* Library playback relies on native browser codec support. Radio rips to seekable AAC-LC M4A. No HLS or YouTube URL resolving. Use Navidrome transcoding policies for unsupported local formats.
+* Library playback relies on native browser codec support. Radio rips to seekable AAC-LC M4A. The live radio relay does not resolve HLS or YouTube URLs. Use Navidrome transcoding policies for unsupported local formats.
 * Radio origins default to public internet. For LAN/split-DNS stations, set `RADIO_PRIVATE_ORIGINS=https://radio.yourdomain.com` in your Compose `.env` and recreate the service. Use comma-separated exact origins without paths or wildcards. Redirects and playlist targets are checked independently; metadata, link-local and loopback addresses remain blocked. See [radio troubleshooting](docs/RADIO_PRIVATE_ORIGINS.md).
 * Native library scrobbles are supported with durable deduplication. Recorded radio does *not* submit library scrobbles.
 * Navidrome retains ultimate authority over music permissions and normal-user authentication. The independent local administrator controls shared installation settings and its own password.

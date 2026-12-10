@@ -1,0 +1,8 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Learn song · We4zlMusic</title><link rel="stylesheet" href="style.css"><link rel="icon" href="/appicon.png"></head>
+<body><header class="mast"><div class="mast-inner"><span class="brand"><img src="/appicon.png" alt="">We4zlMusic</span><button class="quiet" id="leave">Back to library</button></div></header>
+<main class="picker"><div class="library-head"><p class="eyebrow mint">PRACTICE MODE</p><h1>Learn song</h1></div>
+<section><h2>Search your library</h2><form id="search-form"><input id="search" type="search" required placeholder="Song or artist" aria-label="Song or artist"><button>Search</button></form><p id="search-status" role="status"></p><div id="songs"></div></section>
+<section><h2>Practice a YouTube video</h2><form id="video-form"><input id="video" type="url" required placeholder="Paste a YouTube video link" aria-label="YouTube link"><button>Open video</button></form><p id="video-status" role="status">Loads one public video for this practice session.</p></section>
+<section><h2>Practice queue</h2><p id="pin-status" role="status"></p><div id="pins"></div></section></main>
+<script type="module" src="picker.js"></script></body></html>

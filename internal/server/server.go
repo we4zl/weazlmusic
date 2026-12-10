@@ -34,6 +34,7 @@ type Config struct {
 }
 type Server struct {
 	downloadSlots chan struct{}
+	practiceSlots chan struct{}
 	v1            *apiV1
 	nativeRadio   map[string]*radioHub
 	handler       http.Handler
@@ -75,6 +76,7 @@ func New(cfg Config, assets fs.FS) (http.Handler, error) {
 		return nil, err
 	}
 	s.downloadSlots = make(chan struct{}, 2)
+	s.practiceSlots = make(chan struct{}, 2)
 	mux := http.NewServeMux()
 	s.v1.routes(mux)
 	dock := http.StripPrefix("/api/pod-dock", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -107,6 +109,11 @@ func New(cfg Config, assets fs.FS) (http.Handler, error) {
 	mux.HandleFunc("POST /api/mood", s.connected(s.buildMood))
 	mux.HandleFunc("POST /api/logout", s.auth(s.logout))
 	mux.HandleFunc("GET /api/me", s.auth(func(w http.ResponseWriter, r *http.Request, se *session) { jsonOut(w, 200, identity(se)) }))
+	for _, method := range []string{"GET", "PUT", "DELETE"} {
+		mux.HandleFunc(method+" /api/practice/pins", s.connected(s.practicePins))
+	}
+	mux.HandleFunc("GET /api/practice/youtube/{id}/{kind}", s.connected(s.practiceYouTube))
+	mux.HandleFunc("POST /api/practice/youtube/{id}/audio", s.connected(s.practiceYouTube))
 	mux.HandleFunc("GET /api/library/{method}", s.connected(s.library))
 	mux.HandleFunc("POST /api/favorite", s.connected(s.favorite))
 	mux.HandleFunc("POST /api/playlists", s.connected(s.playlistWrite))
@@ -122,8 +129,16 @@ func New(cfg Config, assets fs.FS) (http.Handler, error) {
 	s.handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; media-src 'self' blob:; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
-		w.Header().Set("X-Frame-Options", "DENY")
+		script, ancestors, framing := "'self'", "'none'", "DENY"
+		if r.URL.Path == "/practice/desk.html" {
+			script, ancestors, framing = "'self' 'wasm-unsafe-eval'", "'self'", "SAMEORIGIN"
+		} else if r.URL.Path == "/practice/picker.html" {
+			ancestors, framing = "'self'", "SAMEORIGIN"
+		} else if r.URL.Path == "/practice/vendor/SignalsmithStretch.js" {
+			script = "'self' 'wasm-unsafe-eval'"
+		}
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; media-src 'self' blob:; script-src "+script+"; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors "+ancestors+"; base-uri 'none'; form-action 'self'")
+		w.Header().Set("X-Frame-Options", framing)
 		if strings.HasPrefix(r.URL.Path, "/api/") {
 			w.Header().Set("Cache-Control", "no-store")
 		}

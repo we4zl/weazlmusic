@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#121417"><title>Learn song · We4zlMusic</title>
+<link rel="icon" href="/appicon.png"><link rel="stylesheet" href="./style.css"></head>
+<body>
+<header class="mast"><div class="mast-inner">
+  <button class="brand" data-library aria-label="We4zlMusic song library"><img src="/appicon.png" alt=""><span>We4zl<b>Music</b></span></button>
+  <div class="crumb"><button data-library>Songs</button><span>/</span><span>Learn song</span></div>
+  <button class="quiet" data-library id="change-song"><i data-icon="library"></i> Back to library</button>
+</div></header>
+<main>
+  <section id="practice" hidden>
+    <div class="hero">
+      <div class="sleeve"><div class="record"></div><img id="art" alt=""></div>
+      <div class="identity"><div class="eyebrow mint"><span class="status-dot"></span> PRACTICE MODE</div><h1 id="title"></h1><div class="artist" id="artist"></div><div id="album"></div><button type="button" id="pin" class="pin-button" disabled>Pin to practice queue</button><small id="pin-status" role="status"></small></div>
+    </div>
+    <section class="deck" aria-label="Practice transport">
+      <div class="deckhead"><div class="wave-label"><i data-icon="wave"></i><h2>Waveform</h2></div><span class="wave-tip">Click to seek · Drag to select a phrase</span>
+        <div class="zoom" role="group" aria-label="Waveform zoom" title="Scroll or pinch to zoom. Drag the yellow playhead to scrub."><span class="zoom-label">Zoom</span><button id="zoom-out" aria-label="Zoom out"><i data-icon="minus"></i></button><output id="zoom-value">1×</output><button id="zoom-in" aria-label="Zoom in"><i data-icon="plus"></i></button></div></div>
+      <div id="scope" tabindex="0" aria-label="Song waveform. Click to seek or drag to select. Use arrow keys to seek.">
+        <canvas id="wave"></canvas><div id="shade" hidden><span></span><span></span></div><div id="cursor"></div>
+      </div><div id="ruler" aria-hidden="true"></div>
+      <div class="transport">
+        <div class="play-group"><button id="play" class="play" aria-label="Play"></button><button id="back" class="skip" aria-label="Seek backward"><i data-icon="back"></i><span>0.5s</span></button><button id="forward" class="skip" aria-label="Seek forward"><i data-icon="forward"></i><span>0.5s</span></button></div>
+        <div class="clock"><output id="elapsed">0:00.0</output><span>/</span><span id="duration"></span></div>
+        <div class="phrase"><label>A <input id="phrase-a" aria-label="Phrase start, minutes and seconds" placeholder="–:––" spellcheck="false"></label><span>→</span><label>B <input id="phrase-b" aria-label="Phrase end, minutes and seconds" placeholder="–:––" spellcheck="false"></label></div>
+        <button id="loop" class="loop" aria-pressed="false"><i data-icon="loop"></i><span>Loop phrase</span></button>
+      </div>
+    </section>
+    <div class="tools">
+      <section class="tool tempo"><h2><i data-icon="tempo"></i>Playback speed</h2>
+        <div class="rates" aria-label="Pitch-corrected playback speed"><button data-rate="1" aria-pressed="true">1×</button><button data-rate="0.8">0.8×</button><button data-rate="0.5">0.5×</button><button data-rate="0.25">0.25×</button></div><p>Pitch stays put as you slow down.</p>
+      </section>
+      <section class="tool pitch"><h2><i data-icon="tune"></i>Tuning<button id="reference" title="Sound a concert A for two seconds" aria-label="Play A440 tuning reference">A440 ♪</button></h2>
+        <div class="control-row"><span>Capo</span><div class="stepper"><button id="pitch-down" aria-label="Lower by one semitone">−</button><output id="pitch-value">0 st</output><button id="pitch-up" aria-label="Raise by one semitone">+</button></div></div>
+        <div class="control-row fine">
+          <label for="fine">Fine tune</label>
+          <input id="fine" type="range" min="-100" max="100" step="1" value="0" aria-label="Fine tune in cents">
+          <output id="cents" for="fine">0 ¢</output>
+          <button type="button" id="fine-reset" aria-label="Reset fine tune to zero cents" disabled>Reset</button>
+        </div>
+      </section>
+      <section class="tool voice"><h2><i data-icon="mic"></i>Vox reduction</h2>
+        <div class="control-row"><label for="vox">Amount</label><input id="vox" type="range" min="0" max="100" value="0"><output id="vox-value">Off</output></div>
+        <p>Pull centered vocals back in the mix.</p>
+      </section>
+    </div>
+    <div class="keys"><i data-icon="keys"></i><span><kbd>Space</kbd> Play / pause</span><span><kbd>←</kbd> <kbd>→</kbd> Playing <b>−2.5s / +5s</b></span><span>Paused <b>±0.5s</b></span></div>
+  </section>
+  <p id="status" role="status">Opening the practice desk…</p><button id="retry" class="quiet" hidden>Try again</button>
+</main>
+<script type="module" src="./desk.js"></script>
+</body></html>

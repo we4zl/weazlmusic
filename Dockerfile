@@ -15,6 +15,10 @@ FROM alpine:3.23@sha256:85fe1e81d6758c208f3e1eed4338a1997e19d4be002d4dd32d3100c9
 # Pin the tested Alpine FFmpeg package; Go alone validates every outbound radio URL.
 RUN apk add --no-cache ca-certificates ffmpeg=8.0.1-r1 fdkaac=1.0.6-r0 && addgroup -g 10001 weazl && adduser -D -u 10001 -G weazl weazl && mkdir /data && chown weazl:weazl /data
 RUN apk add --no-cache curl
+# The practice desk imports a single public video's audio on explicit request.
+RUN apk add --no-cache python3 && wget -q -O /usr/local/bin/yt-dlp https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.06/yt-dlp \
+    && echo "72dc239eb5d7706361f166198753981d5353ef2d44672d0a5034a57ce595b26d  /usr/local/bin/yt-dlp" | sha256sum -c - \
+    && chmod 0755 /usr/local/bin/yt-dlp
 ARG SOURCE_REVISION=unknown
 LABEL org.opencontainers.image.source="https://github.com/we4zl/weazlmusic"       org.opencontainers.image.revision="$SOURCE_REVISION"
 COPY --from=build /out/weazltunes /usr/local/bin/weazltunes

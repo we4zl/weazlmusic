@@ -1,4 +1,5 @@
 import {state, $, track, radioTrack, toast} from './state.js';
+import {openPractice, clearPractice} from './practice-host.js';
 import {flightAPI} from './flight-api.js';
 import {queueEntry} from './device.js';
 import {api, library, saveState} from './api.js';
@@ -14,7 +15,7 @@ export function closeQuickActions(restore = false) {
   if (restore && opener?.isConnected) opener.focus();
   opener = null;
 }
-export function cancelQuickActions() {controller?.abort();closeQuickActions();}
+export function cancelQuickActions() {controller?.abort();closeQuickActions();clearPractice();}
 function download(kind, id) {
   const a = document.createElement('a');
   a.href = kind === 'track' ? `/api/media/download?${new URLSearchParams({id})}` : `/api/download/${kind}?${new URLSearchParams({id})}`;
@@ -58,6 +59,7 @@ function itemsFor(target) {
     if (kind !== 'current') add('Play next',() => {if (queued) remove();queueTracks([t],true);});
     if (!queued) add('Add to queue',() => enqueue(t));
     if (!t.url) {
+      if (t.id) add('Learn song', () => openPractice(t));
       add('Play album',async signal => {const id = await albumFor(t,signal);const out = await collection('album',id,signal);signal.throwIfAborted();playList(out.tracks);});
       add('Open album',async signal => {const id = await albumFor(t,signal);signal.throwIfAborted();state.album = {id};await navigate('album');});
       add('Add to playlist',() => addToPlaylistDialog([t],'this track'));
@@ -128,6 +130,7 @@ function show(target, x, y, focusTarget) {
   menu.firstElementChild.focus();
 }
 export function bindQuickActions() {
+  $('#practice-open').onclick = () => openPractice().catch(error => toast(error.message));
   document.addEventListener('quick-actions-close',() => closeQuickActions());
   document.addEventListener('contextmenu',event => {
     const target = event.target.closest('[data-quick-kind]');if (!target || event.target.closest('input,textarea,a')) return;
